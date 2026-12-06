@@ -1,6 +1,6 @@
 {
   "name": "4lothru",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Interactive browser testing guides with a TypeScript SDK and CLI for QA teams.",
   "keywords": [
     "testing",
@@ -35,7 +35,10 @@
   "bin": {
     "4lothru": "bin/4lothru.js"
   },
-  "files": ["bin", "dist"],
+  "files": [
+    "bin",
+    "dist"
+  ],
   "scripts": {
     "build": "pnpm --filter @4lothru/sdk exec tsup --config ../4lothru/tsup.config.ts",
     "dev": "pnpm --filter @4lothru/sdk exec tsup --watch --config ../4lothru/tsup.config.ts"
