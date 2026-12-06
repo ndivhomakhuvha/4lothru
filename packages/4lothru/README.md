@@ -1,6 +1,10 @@
 # 4lothru
 
-Install the SDK and CLI from one self-contained package:
+Create interactive, step-by-step browser testing guides that run directly
+inside your application. `4lothru` combines a framework-independent TypeScript
+SDK with a CLI for validating and building guide files.
+
+## Install
 
 ```bash
 npm install 4lothru
@@ -14,10 +18,20 @@ import { Trail } from "4lothru";
 Trail.init();
 ```
 
-The CLI is available as `4lothru`:
+The SDK is inactive unless the application was opened with a guide, so normal
+application usage is unaffected.
+
+## CLI
 
 ```bash
 npx 4lothru validate
 npx 4lothru build
 npx 4lothru preview
 ```
+
+Guides are committed as YAML and can target accessible labels, roles, text,
+test IDs, or CSS selectors. The CLI validates the guide contract and produces
+the JSON assets consumed by the browser SDK.
+
+See the [full documentation](https://github.com/ndivhomakhuvha/trail#readme)
+for guide syntax, reusable scenarios, deployment, and release workflows.

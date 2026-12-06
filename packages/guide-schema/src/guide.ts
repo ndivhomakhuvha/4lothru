@@ -30,10 +30,18 @@ export const AuthorGuideSchema = z
     release: z.string().min(1),
     start: z.object({ url: z.string().min(1) }).strict(),
     extends: z.string().min(1).optional(),
-    steps: z.array(AuthorGuideStepSchema).min(1, "A guide must contain at least one step."),
+    steps: z.array(AuthorGuideStepSchema),
   })
   .passthrough()
   .superRefine((guide, context) => {
+    if (!guide.extends && guide.steps.length === 0) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["steps"],
+        message: "A standalone guide must contain at least one step.",
+      });
+    }
+
     guide.steps.forEach((step, index) => {
       const hasBefore = step.before !== undefined;
       const hasAfter = step.after !== undefined;

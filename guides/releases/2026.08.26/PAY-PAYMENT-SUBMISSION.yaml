@@ -7,6 +7,21 @@ start:
   url: http://localhost:3001/payments/new
 
 steps:
+  - id: amount
+    target:
+      label: Amount
+    action: input
+    value: "1000"
+    autoAdvance: true
+    instruction: "Enter 1000 into the amount field."
+
+  - id: beneficiary
+    target:
+      text: "Beneficiary"
+    action: click
+    autoAdvance: true
+    instruction: "Select the beneficiary."
+
   - id: submit
     target:
       role: button

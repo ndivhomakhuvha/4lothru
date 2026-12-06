@@ -1,0 +1,110 @@
+import { expect, test, type AriaRole, type Locator, type Page } from "@playwright/test";
+import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
+
+const VIEWER_URL = "http://localhost:5173";
+const SUPPORTED_APP_ORIGINS = new Set(["http://localhost:3001", "http://localhost:3002"]);
+
+function targetLocator(page: Page, target: Target): Locator {
+  if (target.testId) return page.getByTestId(target.testId);
+  if (target.role && target.name) {
+    return page.getByRole(target.role as AriaRole, { name: target.name });
+  }
+  if (target.label) return page.getByLabel(target.label);
+  if (target.text) return page.getByText(target.text, { exact: true });
+  if (target.selector) return page.locator(target.selector);
+  throw new Error("Guide target has no supported locator strategy.");
+}
+
+function stepTarget(step: GuideStep): Target | undefined {
+  return "target" in step ? step.target : undefined;
+}
+
+async function advanceIfNeeded(
+  page: Page,
+  step: GuideStep,
+  nextStep: GuideStep | undefined,
+  index: number,
+  total: number,
+): Promise<void> {
+  const next = page.locator(".tg-next-btn");
+  if ("autoAdvance" in step && step.autoAdvance) {
+    if (index < total - 1) {
+      const nextTarget = nextStep && stepTarget(nextStep);
+      if (nextTarget) {
+        await expect(targetLocator(page, nextTarget).first()).toBeVisible({ timeout: 10_000 });
+      } else {
+        await expect(page.getByText(`Step ${index + 2} of ${total}`)).toBeVisible();
+      }
+    } else {
+      await expect(page.getByText("4lothru Guide Complete")).toBeVisible();
+    }
+    return;
+  }
+
+  await expect(next).toBeEnabled();
+  await next.click();
+}
+
+async function runGuide(page: Page, guide: Guide): Promise<void> {
+  for (const [index, step] of guide.steps.entries()) {
+    await test.step(`step ${index + 1}: ${step.id}`, async () => {
+      const target = stepTarget(step);
+      if (target) {
+        const locator = targetLocator(page, target).first();
+        await expect(locator).toBeVisible({ timeout: 10_000 });
+
+        if (step.action === "click") {
+          await locator.click({ force: true });
+        } else if (step.action === "input") {
+          await locator.fill(step.value);
+        } else if (step.action === "select") {
+          await locator.selectOption(step.value);
+        }
+      }
+
+      await advanceIfNeeded(page, step, guide.steps[index + 1], index, guide.steps.length);
+    });
+  }
+
+  await expect(page.getByText("4lothru Guide Complete")).toBeVisible();
+}
+
+test("all guides complete against their configured local application", async ({ page, request }) => {
+  const catalogResponse = await request.get(`${VIEWER_URL}/guides/index.json`);
+  expect(catalogResponse.ok()).toBeTruthy();
+  const catalog = (await catalogResponse.json()) as Array<{
+    id: string;
+    release: string;
+    startUrl: string;
+  }>;
+
+  const supportedGuides = catalog.filter((guide) => SUPPORTED_APP_ORIGINS.has(new URL(guide.startUrl).origin));
+  expect(supportedGuides.length).toBeGreaterThan(0);
+
+  for (const entry of catalog) {
+    const origin = new URL(entry.startUrl).origin;
+    if (!SUPPORTED_APP_ORIGINS.has(origin)) {
+      console.warn(`Skipping ${entry.release}/${entry.id}: application origin ${origin} is not configured in CI.`);
+      continue;
+    }
+
+    await test.step(`${entry.release}/${entry.id}`, async () => {
+      const guideResponse = await request.get(
+        `${VIEWER_URL}/guides/releases/${encodeURIComponent(entry.release)}/${encodeURIComponent(entry.id)}.json`,
+      );
+      expect(guideResponse.ok()).toBeTruthy();
+      const guide = (await guideResponse.json()) as Guide;
+      const startUrl = new URL(guide.start.url);
+      startUrl.searchParams.set("trail", guide.id);
+      startUrl.searchParams.set("release", guide.release);
+
+      await page.goto(startUrl.toString());
+      await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+      });
+      await page.reload();
+      await runGuide(page, guide);
+    });
+  }
+});

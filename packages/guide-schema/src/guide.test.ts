@@ -182,6 +182,8 @@ describe("guide composition", () => {
       ],
     });
 
+
+
     const result = resolveGuide(extension, new Map<string, AuthorGuide>([[base.id, base]]));
 
     expect(result.success).toBe(true);
@@ -195,6 +197,23 @@ describe("guide composition", () => {
       expect(result.guide).not.toHaveProperty("extends");
       expect(result.guide.steps[0]).not.toHaveProperty("before");
     }
+  });
+
+  it("allows an extension to reuse its base without adding steps", () => {
+    const extension = AuthorGuideSchema.parse({
+      id: "PAY-BASE-ALIAS",
+      title: "Submit a payment alias",
+      application: "demo-bank",
+      release: "2026.08.26",
+      start: { url: "http://localhost:3001/payments/new" },
+      extends: "PAY-BASE",
+      steps: [],
+    });
+
+    const result = resolveGuide(extension, new Map<string, AuthorGuide>([[base.id, base]]));
+
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.guide.steps.map((step) => step.id)).toEqual(["submit", "success"]);
   });
 
   it("rejects missing base guides and unknown anchors", () => {

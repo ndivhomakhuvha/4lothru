@@ -5,6 +5,7 @@ import { resolveTarget } from "./target-resolver.js";
 import { waitForElement } from "./dom-watcher.js";
 import { onLocationChange } from "./spa-router.js";
 import { saveCheckpoint, clearCheckpoint } from "./session-storage.js";
+import { RunReporter } from "./run-reporter.js";
 
 const DEFAULT_TARGET_TIMEOUT_MS = 10_000;
 
@@ -12,6 +13,9 @@ export interface EngineOptions {
   guide: Guide;
   release: string;
   startIndex: number;
+  reporter?: RunReporter;
+  recordingEnabled?: boolean;
+  runViewerUrl?: string;
   onExit?: () => void;
 }
 
@@ -29,6 +33,9 @@ export class TrailEngine implements TrailHandle {
   private readonly overlay: Overlay;
   private readonly unsubscribeLocation: () => void;
   private readonly onExitCallback?: () => void;
+  private readonly reporter?: RunReporter;
+  private readonly runViewerUrl?: string;
+  private completedRun = false;
   private cancelWait: (() => void) | null = null;
   private cancelStepCompletion: (() => void) | null = null;
   private currentStepComplete = false;
@@ -39,12 +46,15 @@ export class TrailEngine implements TrailHandle {
     this.release = options.release;
     this.state = new GuideState(options.guide, options.startIndex);
     this.onExitCallback = options.onExit;
+    this.reporter = options.reporter;
+    this.runViewerUrl = options.runViewerUrl;
 
     this.overlay = new Overlay({
       onNext: () => this.next(),
       onBack: () => this.back(),
       onExit: () => this.exit(),
       onRetry: () => this.activateCurrentStep(),
+      recordingEnabled: options.recordingEnabled,
     });
 
     // A completed action may trigger navigation before the tester presses Next.
@@ -58,6 +68,7 @@ export class TrailEngine implements TrailHandle {
   next(): void {
     if (this.destroyed || !this.currentStepComplete) return;
     this.cancelWait?.();
+    void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex);
     if (this.state.isLast) {
       this.complete();
       return;
@@ -76,8 +87,15 @@ export class TrailEngine implements TrailHandle {
   exit(): void {
     if (this.destroyed) return;
     clearCheckpoint();
+    const result = this.completedRun ? this.reporter?.flush() : this.reporter?.exited();
     this.destroy();
-    this.onExitCallback?.();
+    void Promise.resolve(result).then((runId) => {
+      if (runId && this.runViewerUrl) {
+        window.location.assign(`${this.runViewerUrl.replace(/\/$/, "")}/runs/${encodeURIComponent(runId)}`);
+        return;
+      }
+      this.onExitCallback?.();
+    });
   }
 
   destroy(): void {
@@ -108,6 +126,7 @@ export class TrailEngine implements TrailHandle {
     this.persist();
 
     const step = this.state.currentStep;
+    this.reporter?.stepStarted(step, this.state.currentIndex);
 
     if (step.action === "navigate") {
       this.handleNavigateStep(step);
@@ -135,6 +154,7 @@ export class TrailEngine implements TrailHandle {
     promise.then((result) => {
       if (this.destroyed) return;
       if (result.timedOut || !result.element) {
+        this.reporter?.stepFailed(step, this.state.currentIndex, "Target not found.");
         this.renderMissingTarget(step, target);
         return;
       }
@@ -241,6 +261,8 @@ export class TrailEngine implements TrailHandle {
     this.cancelWait?.();
     this.overlay.setFocusTarget(null);
     clearCheckpoint();
+    this.completedRun = true;
+    this.reporter?.completed();
     this.overlay.renderComplete(this.guide.title, this.state.total, () => this.restart());
   }
 

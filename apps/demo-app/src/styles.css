@@ -53,6 +53,15 @@ body {
   max-width: 720px;
 }
 
+.recorder-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  color: #4b5563;
+}
+
 h1 {
   margin-top: 0;
 }

@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
-import { Trail } from "4lothru";
+import { Trail, type RecordingHandle } from "4lothru";
+import { useState } from "react";
 import { guardOnce } from "./sdk-init";
 import Dashboard from "./pages/Dashboard";
 import Payments from "./pages/Payments";
@@ -29,14 +30,47 @@ function Layout({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  const recordingAllowed = new URLSearchParams(window.location.search).get("recording") === "1";
+  const [recorder, setRecorder] = useState<RecordingHandle | null>(null);
+  const [recordingSteps, setRecordingSteps] = useState(0);
+
   useEffect(() => {
     // No-op unless the page was opened with ?trail=&release= (see spec #14/#34).
     guardOnce(() => void Trail.init());
   }, []);
 
+  function toggleRecording() {
+    if (recorder) {
+      const recording = recorder.stop();
+      recorder.download();
+      setRecorder(null);
+      setRecordingSteps(recording.steps.length);
+      return;
+    }
+
+    setRecorder(
+      Trail.startRecording({
+        id: "RECORDED-GUIDE",
+        title: "Recorded demo guide",
+        application: "demo-bank",
+        release: "2026.08.26",
+      }),
+    );
+    setRecordingSteps(0);
+  }
+
   return (
     <BrowserRouter>
       <Layout>
+        {recordingAllowed ? (
+          <div className="recorder-bar" data-trail-recorder-ignore>
+            <button type="button" className="btn" onClick={toggleRecording} data-trail-recorder-ignore>
+              {recorder ? "Stop recording & download YAML" : "Start recording"}
+            </button>
+            {recorder ? <span>Recording {recordingSteps} steps…</span> : null}
+            {!recorder && recordingSteps > 0 ? <span>Downloaded {recordingSteps} steps.</span> : null}
+          </div>
+        ) : null}
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/payments" element={<Payments />} />

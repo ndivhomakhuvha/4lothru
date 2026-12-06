@@ -11,11 +11,13 @@ export interface BuildOptions {
 
 export function runBuild(options: BuildOptions = {}): void {
   const outputRoot = options.outputRoot ?? OUTPUT_ROOT;
+  const catalogOutput = path.join(path.dirname(outputRoot), "index.json");
   const guidesRoot = options.guidesRoot;
   const guides = resolveDiscoveredGuides(guidesRoot);
 
   if (guides.length === 0) {
     rmSync(outputRoot, { recursive: true, force: true });
+    rmSync(catalogOutput, { force: true });
     console.log(`No guides found under ${guidesRoot ?? "guides/releases/"}.`);
     return;
   }
@@ -51,6 +53,24 @@ export function runBuild(options: BuildOptions = {}): void {
 
   rmSync(outputRoot, { recursive: true, force: true });
   renameSync(stagingRoot, outputRoot);
+  writeFileSync(
+    catalogOutput,
+    JSON.stringify(
+      guides.map((result) => {
+        if (!result.success) return null;
+        return {
+          id: result.guide.id,
+          title: result.guide.title,
+          application: result.guide.application,
+          release: result.source.release,
+          stepCount: result.guide.steps.length,
+          startUrl: result.guide.start.url,
+        };
+      }).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+      null,
+      2,
+    ),
+  );
 
   console.log("");
   console.log(`Built ${guides.length} guide(s) to ${outputRoot}.`);

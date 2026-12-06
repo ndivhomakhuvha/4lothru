@@ -1,8 +1,8 @@
-# guides/releases/2026.08.26/create-farm.yaml
+# guides/releases/2026.06.12/create-farm.yaml
 id: create-farm
 title: Create a farm
 application: browz
-release: 2026.08.26
+release: 2026.06.12
 
 start:
   url: http://localhost:4200/farm
