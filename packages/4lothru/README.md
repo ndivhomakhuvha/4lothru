@@ -33,5 +33,5 @@ Guides are committed as YAML and can target accessible labels, roles, text,
 test IDs, or CSS selectors. The CLI validates the guide contract and produces
 the JSON assets consumed by the browser SDK.
 
-See the [full documentation](https://github.com/ndivhomakhuvha/trail#readme)
+See the [full documentation](https://github.com/ndivhomakhuvha/4lothru#readme)
 for guide syntax, reusable scenarios, deployment, and release workflows.
