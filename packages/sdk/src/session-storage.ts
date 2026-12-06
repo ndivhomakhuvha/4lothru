@@ -5,7 +5,24 @@ export interface GuideCheckpoint {
   stepId: string;
 }
 
+/**
+ * The guide the tester is currently working through. Kept separately from the
+ * step checkpoint so the guide can be resumed even when the current URL no
+ * longer carries `?trail=&release=` (for example after an OAuth/SSO login
+ * redirect strips the query string).
+ */
+export interface ActiveGuide {
+  release: string;
+  guideId: string;
+  url: string;
+}
+
 const STORAGE_KEY = "trail:checkpoint";
+const ACTIVE_GUIDE_KEY = "trail:active-guide";
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
 
 function safeSessionStorage(): Storage | null {
   try {
@@ -54,6 +71,44 @@ export function clearCheckpoint(): void {
   if (!storage) return;
   try {
     storage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore.
+  }
+}
+
+export function saveActiveGuide(guide: ActiveGuide): void {
+  const storage = safeSessionStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(ACTIVE_GUIDE_KEY, JSON.stringify(guide));
+  } catch {
+    // Storage can throw when full/disabled; the guide just won't survive a reload.
+  }
+}
+
+export function loadActiveGuide(): ActiveGuide | null {
+  const storage = safeSessionStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(ACTIVE_GUIDE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveGuide>;
+    if (isNonEmptyString(parsed.release) && isNonEmptyString(parsed.guideId) && isNonEmptyString(parsed.url)) {
+      return { release: parsed.release, guideId: parsed.guideId, url: parsed.url };
+    }
+    storage.removeItem(ACTIVE_GUIDE_KEY);
+    return null;
+  } catch {
+    clearActiveGuide();
+    return null;
+  }
+}
+
+export function clearActiveGuide(): void {
+  const storage = safeSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(ACTIVE_GUIDE_KEY);
   } catch {
     // Ignore.
   }

@@ -6,7 +6,7 @@ export default [
     platform: "browser",
     target: "es2019",
     external: ["yaml"],
-    noExternal: ["html2canvas"],
+    noExternal: ["html2canvas-pro"],
     tsconfig: "../4lothru/tsconfig.json",
     dts: true,
     sourcemap: true,

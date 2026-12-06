@@ -46,6 +46,7 @@ const STYLES = `
 .tg-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
 .tg-instruction { margin: 0 0 16px; color: #d4d7e2; white-space: pre-line; }
 .tg-panel-footer { display: flex; justify-content: space-between; gap: 8px; }
+.tg-panel-footer-actions { display: flex; gap: 8px; }
 .tg-btn {
   appearance: none; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06);
   color: #f4f5f7; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
@@ -82,6 +83,7 @@ export interface ErrorViewModel {
   message: string;
   detail?: string;
   showRetry: boolean;
+  showRestart?: boolean;
 }
 
 export interface OverlayCallbacks {
@@ -89,6 +91,7 @@ export interface OverlayCallbacks {
   onBack: () => void;
   onExit: () => void;
   onRetry: () => void;
+  onRestart?: () => void;
   recordingEnabled?: boolean;
 }
 
@@ -277,7 +280,10 @@ export class Overlay {
       <p class="tg-instruction"></p>
       ${model.detail ? `<p class="tg-error-detail"></p>` : ""}
       <div class="tg-panel-footer">
-        ${model.showRetry ? '<button type="button" class="tg-btn tg-retry-btn">Retry</button>' : "<span></span>"}
+        <div class="tg-panel-footer-actions">
+          ${model.showRetry ? '<button type="button" class="tg-btn tg-retry-btn">Retry</button>' : ""}
+          ${model.showRestart ? '<button type="button" class="tg-btn tg-start-over-btn">Start over</button>' : ""}
+        </div>
         <button type="button" class="tg-btn tg-btn-primary tg-exit-btn2">Exit</button>
       </div>
     `;
@@ -289,6 +295,9 @@ export class Overlay {
     this.panel.querySelector<HTMLButtonElement>(".tg-exit-btn")!.addEventListener("click", () => this.callbacks.onExit());
     this.panel.querySelector<HTMLButtonElement>(".tg-exit-btn2")!.addEventListener("click", () => this.callbacks.onExit());
     this.panel.querySelector<HTMLButtonElement>(".tg-retry-btn")?.addEventListener("click", () => this.callbacks.onRetry());
+    this.panel
+      .querySelector<HTMLButtonElement>(".tg-start-over-btn")
+      ?.addEventListener("click", () => this.callbacks.onRestart?.());
     this.focusPanel();
   }
 
