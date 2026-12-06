@@ -53,6 +53,12 @@ The `Release 4lothru` workflow manages versions automatically:
 Do not manually edit the package version or changelog. The release PR is the
 review point for generated version changes.
 
+The repository must allow GitHub Actions to create pull requests. In
+**Settings → Actions → General → Workflow permissions**, enable **Allow GitHub
+Actions to create and approve pull requests**. The workflow already requests
+`contents: write` and `pull-requests: write`; the repository setting is an
+additional GitHub safety control.
+
 ## Publishing
 
 The package is configured for public npm publication through npm trusted
@@ -63,8 +69,8 @@ values:
 | Field | Value |
 | --- | --- |
 | Organization or user | `ndivhomakhuvha` |
-| Repository | `trail` |
-| Workflow filename | `publish.yml` |
+| Repository | `4lothru` |
+| Workflow filename | `release.yml` |
 | Environment name | `npm-publish` |
 
 Allow direct `npm publish` for this publisher. The workflow uses the npm CLI
