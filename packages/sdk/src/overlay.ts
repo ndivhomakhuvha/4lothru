@@ -90,6 +90,8 @@ export interface OverlayCallbacks {
   onNext: () => void;
   onBack: () => void;
   onExit: () => void;
+  /** Called when Escape is pressed. Falls back to `onExit` when omitted. */
+  onEscape?: () => void;
   onRetry: () => void;
   onRestart?: () => void;
   recordingEnabled?: boolean;
@@ -140,7 +142,7 @@ export class Overlay {
     this.keydownHandler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        this.callbacks.onExit();
+        (this.callbacks.onEscape ?? this.callbacks.onExit)();
         return;
       }
       if (event.key === "Tab") {
