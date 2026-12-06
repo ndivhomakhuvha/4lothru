@@ -1,6 +1,6 @@
 {
   "name": "4lothru",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Interactive browser testing guides with a TypeScript SDK and CLI for QA teams.",
   "keywords": [
     "testing",
