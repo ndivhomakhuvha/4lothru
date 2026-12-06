@@ -53,6 +53,7 @@ export class TrailEngine implements TrailHandle {
       onNext: () => this.next(),
       onBack: () => this.back(),
       onExit: () => this.exit(),
+      onEscape: () => this.dismiss(),
       onRetry: () => this.activateCurrentStep(),
       onRestart: () => this.startOver(),
       recordingEnabled: options.recordingEnabled,
@@ -94,13 +95,25 @@ export class TrailEngine implements TrailHandle {
   }
 
   exit(): void {
+    this.teardown(true);
+  }
+
+  /**
+   * Closes the guide in place, keeping the tester on the application page.
+   * Escape uses this so dismissing the overlay does not navigate away.
+   */
+  private dismiss(): void {
+    this.teardown(false);
+  }
+
+  private teardown(returnToViewer: boolean): void {
     if (this.destroyed) return;
     clearCheckpoint();
     clearActiveGuide();
     const result = this.completedRun ? this.reporter?.flush() : this.reporter?.exited();
     this.destroy();
     void Promise.resolve(result).then((runId) => {
-      if (this.runViewerUrl) {
+      if (returnToViewer && this.runViewerUrl) {
         const viewer = this.runViewerUrl.replace(/\/$/, "");
         // Always return the tester to the viewer. If the run service was
         // unavailable there is no run to open, so fall back to the guide page.

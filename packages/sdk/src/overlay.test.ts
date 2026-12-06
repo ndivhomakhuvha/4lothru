@@ -25,6 +25,32 @@ describe("Overlay", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("calls onEscape instead of onExit when Escape is pressed", () => {
+    let escaped = 0;
+    let exited = 0;
+    const overlay = new Overlay({
+      ...callbacks,
+      onExit: () => { exited += 1; },
+      onEscape: () => { escaped += 1; },
+    });
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(escaped).toBe(1);
+    expect(exited).toBe(0);
+    overlay.destroy();
+  });
+
+  it("falls back to onExit for Escape when onEscape is not provided", () => {
+    let exited = 0;
+    const overlay = new Overlay({ ...callbacks, onExit: () => { exited += 1; } });
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(exited).toBe(1);
+    overlay.destroy();
+  });
+
   it("offers a start-over action when the target is missing", () => {
     let restarted = 0;
     const overlay = new Overlay({ ...callbacks, onRestart: () => { restarted += 1; } });

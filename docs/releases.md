@@ -49,6 +49,9 @@ The `Release 4lothru` workflow manages versions automatically:
    generated changelog.
 4. Merge the release PR.
 5. The workflow validates the release and publishes the new version to npm.
+6. After publishing, the workflow tags the release commit as `v<version>` and
+   creates a matching GitHub Release (for example `v0.2.0`). This is what makes
+   the release appear in the repository's **Releases** sidebar.
 
 Do not manually edit the package version or changelog. The release PR is the
 review point for generated version changes.
@@ -77,6 +80,13 @@ Allow direct `npm publish` for this publisher. The workflow uses the npm CLI
 with GitHub's `id-token: write` permission; do not replace it with
 `pnpm publish`, because npm's trusted-publishing exchange is performed by the
 npm CLI. Versions already on npm are skipped.
+
+Publishing a version and creating its GitHub Release are separate steps: npm
+versions do not create git tags or GitHub Releases. The `Create GitHub release
+if missing` step uses `gh release create` (with the job's `contents: write`
+permission) so that the tag and the release always point at the commit that was
+published. The step is idempotent, so re-running the workflow only backfills a
+missing release.
 
 Test each package's contents before announcing a release:
 
