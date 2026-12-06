@@ -8,6 +8,57 @@ import { parseAuthorGuideYaml, resolveGuide, type AuthorGuide } from "@4lothru/g
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GUIDES_ROOT = path.resolve(here, "../guides/releases");
 
+async function loadCatalog(guidesRoot: string): Promise<
+  Array<{
+    id: string;
+    title: string;
+    application: string;
+    release: string;
+    stepCount: number;
+    startUrl: string;
+  }>
+> {
+  if (!existsSync(guidesRoot)) return [];
+  const entries: Array<{
+    id: string;
+    title: string;
+    application: string;
+    release: string;
+    stepCount: number;
+    startUrl: string;
+  }> = [];
+
+  for (const release of (await readdir(guidesRoot, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()) {
+    const releasePath = path.join(guidesRoot, release);
+    const files = (await readdir(releasePath)).filter((file) => file.endsWith(".yaml") || file.endsWith(".yml"));
+    const parsedGuides = await Promise.all(
+      files.map(async (file) => parseAuthorGuideYaml(await readFile(path.join(releasePath, file), "utf-8"))),
+    );
+    const authorGuides = new Map<string, AuthorGuide>();
+    for (const result of parsedGuides) {
+      if (result.success) authorGuides.set(result.guide.id, result.guide);
+    }
+    for (const result of parsedGuides) {
+      if (!result.success) continue;
+      const resolved = resolveGuide(result.guide, authorGuides);
+      if (!resolved.success) continue;
+      entries.push({
+        id: resolved.guide.id,
+        title: resolved.guide.title,
+        application: resolved.guide.application,
+        release,
+        stepCount: resolved.guide.steps.length,
+        startUrl: resolved.guide.start.url,
+      });
+    }
+  }
+
+  return entries.sort((a, b) => `${a.release}/${a.id}`.localeCompare(`${b.release}/${b.id}`));
+}
+
 /**
  * Dev-only Vite middleware that serves `guides/releases/<release>/<id>.yaml`
  * (or `.yml`) as validated JSON, so `pnpm dev` works without a separate
@@ -19,6 +70,13 @@ export function guideDevServerPlugin(guidesRoot: string = GUIDES_ROOT): Plugin {
     name: "trail-dev-server",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        if (req.url?.match(/^\/guides\/index\.json(?:\?.*)?$/)) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(await loadCatalog(guidesRoot)));
+          return;
+        }
+
         const match = req.url?.match(/^\/guides\/releases\/([^/]+)\/([^/]+)\.json(?:\?.*)?$/);
         if (!match) {
           next();
@@ -43,7 +101,10 @@ export function guideDevServerPlugin(guidesRoot: string = GUIDES_ROOT): Plugin {
             })),
         );
         const requested = parsedGuides.find(
-          (entry) => entry.file === `${guideId}.yaml` || entry.file === `${guideId}.yml`,
+          (entry) =>
+            entry.file === `${guideId}.yaml` ||
+            entry.file === `${guideId}.yml` ||
+            (entry.result.success && entry.result.guide.id === guideId),
         );
 
         if (!requested) {

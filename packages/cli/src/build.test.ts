@@ -53,6 +53,16 @@ describe("runBuild", () => {
     expect(existsSync(output)).toBe(true);
     expect(existsSync(path.join(outputRoot, RELEASE, "descriptive-name.json"))).toBe(false);
     expect(JSON.parse(readFileSync(output, "utf8")).id).toBe("RENAMED");
+    expect(JSON.parse(readFileSync(path.join(path.dirname(outputRoot), "index.json"), "utf8"))).toEqual([
+      {
+        id: "RENAMED",
+        title: "RENAMED title",
+        application: "demo-app",
+        release: RELEASE,
+        stepCount: 1,
+        startUrl: "http://localhost:3001/",
+      },
+    ]);
   });
 
   it("sets a failing exit code and preserves previous output when a guide is invalid", () => {
@@ -91,9 +101,11 @@ describe("runBuild", () => {
     writeFileSync(staleOutput, "{}");
 
     rmSync(guidesRoot, { recursive: true });
+    writeFileSync(path.join(path.dirname(outputRoot), "index.json"), "[]");
     runBuild({ guidesRoot, outputRoot });
 
     expect(existsSync(outputRoot)).toBe(false);
+    expect(existsSync(path.join(path.dirname(outputRoot), "index.json"))).toBe(false);
     expect(process.exitCode).toBeUndefined();
   });
 });

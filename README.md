@@ -1,6 +1,8 @@
 # 4lothru
 
-Interactive manual-testing guides for the features you build — no database, no backend, no auth. Git + YAML is the source of truth.
+Interactive manual-testing guides for the features you build. The current MVP
+uses Git + YAML as its source of truth, with local-first browser recording;
+database persistence, backend services, and authentication are not included.
 
 ## What is 4lothru?
 
@@ -37,14 +39,21 @@ This starts:
 
 - the **viewer** at http://localhost:5173
 - the **demo application** (a small demo bank) at http://localhost:3001
+- the **Angular compatibility fixture** at http://localhost:3002
+- the **run API** at http://localhost:8787
 
-Open a guide:
+In development, the viewer's Vite plugin reads and validates YAML guides directly, so
+you do not need to run `4lothru build` first. `pnpm dev` also starts the Angular
+compatibility fixture at http://localhost:3002.
+
+Open the viewer and select a release, then choose a guide:
 
 ```
-http://localhost:5173/g/2026.08.26/PAY-1245
+http://localhost:5173/
 ```
 
-Click **Start Test** — the demo app opens with the guide running inside it.
+Click a release, select a guide, then click **Start Test** — the demo app opens
+with the guide running inside it.
 
 ## Architecture
 
@@ -66,7 +75,7 @@ Click **Start Test** — the demo app opens with the guide running inside it.
 
 - **Viewer** (`apps/viewer`) is the tester-facing page that describes a guide (title, release, step count) and links to the application with a **Start Test** button. It never touches the application's DOM.
 - **SDK** (`packages/sdk`) is a zero-dependency-on-frameworks TypeScript package that runs *inside* the application under test. It reads `?trail=&release=` from the URL, loads the guide, and drives the tester through it with a self-contained DOM overlay.
-- The viewer and the application under test may be on different origins — the viewer only ever opens the application's URL; it never reaches into a cross-origin iframe. The SDK must be installed inside the target application itself.
+- The viewer and the application under test may be on different origins — the viewer only ever opens the application's URL; it never reaches into a cross-origin iframe. The SDK must be installed inside the target application itself, and the built guide JSON must be served from the application's origin (or supplied through `guideUrl`/`guideBaseUrl`).
 
 Guides are plain YAML committed to Git:
 
@@ -80,6 +89,12 @@ guides/
 ```
 
 A guide's URL — `/g/<release>/<TICKET>` — uniquely and immutably identifies that guide version. There's no "latest" alias in the MVP.
+
+The viewer uses a storage-neutral catalog record for each guide:
+`id`, `title`, `application`, `release`, `stepCount`, and `startUrl`. The
+current implementation reads these records from `/guides/index.json`, while
+the viewer's `GuideCatalogRepository` boundary allows a future SaaS API to
+serve the same records from a database scoped by team or workspace.
 
 The YAML `id` is the guide's canonical identifier. `4lothru build` writes each guide to
 `dist/releases/<release>/<id>.json`, which is the path used by both the viewer and SDK.
@@ -96,7 +111,7 @@ packages/
   4lothru/             4lothru — unified SDK + CLI package
   sdk/                @4lothru/sdk — browser-side guide runtime
   guide-schema/       @4lothru/guide-schema — Zod schema + types for guides
-  cli/                @4lothru/cli — validate / build / preview
+  cli/                 CLI implementation bundled into the `4lothru` package
 guides/
   releases/<release>/<TICKET>.yaml
 tests/                Playwright end-to-end tests
@@ -156,6 +171,17 @@ application: demo-bank
 release: 2026.08.26
 start: { url: http://localhost:3001/payments/new }
 steps:
+  - id: amount
+    action: input
+    target: { label: Amount }
+    value: "1000"
+    autoAdvance: true
+    instruction: "Enter 1000 into the amount field."
+  - id: beneficiary
+    action: click
+    target: { text: Beneficiary }
+    autoAdvance: true
+    instruction: "Select the beneficiary."
   - id: submit
     action: click
     target: { role: button, name: "Submit Payment" }
@@ -247,6 +273,12 @@ npx 4lothru build      # converts YAML guides into static JSON under dist/releas
 npx 4lothru preview    # starts a local viewer server for manual testing
 ```
 
+`4lothru build` names each JSON asset from the guide's YAML `id`, not from the
+source filename, and writes a guide catalog to `dist/index.json`. In a
+deployed application, serve `dist/` at the configured guide base path (by
+default `/guides`) so the catalog is available at `/guides/index.json` and
+guide assets are available under `/guides/releases/`.
+
 `validate` output:
 
 ```
@@ -270,8 +302,42 @@ Target is required.
 
 ```bash
 pnpm test        # Vitest unit tests (schema, target resolution, DOM watcher, ...)
-pnpm test:e2e    # Playwright end-to-end tests
+pnpm test:e2e    # Playwright flows plus every guide on configured local apps
 ```
+
+The compatibility runner executes every cataloged guide whose `start.url`
+origin is configured in `playwright.config.ts`. Unconfigured external
+applications are reported as skipped; add their app server to that config
+before treating them as CI-covered.
+
+## Browser recording (local-first)
+
+The SDK can capture clicks and form changes in the host application and export
+the result as a schema-valid YAML guide. Recording stays entirely in the
+browser; no account, backend, or telemetry is required.
+
+```ts
+import { Trail } from "4lothru";
+
+const recording = Trail.startRecording({
+  id: "PAY-RECORDED",
+  title: "Recorded payment flow",
+  application: "demo-bank",
+  release: "2026.08.26",
+});
+
+// After exercising the application:
+recording.stop();
+recording.download(); // downloads PAY-RECORDED.yaml
+```
+
+The recorder infers stable targets from `data-testid`, labels, ARIA labels,
+and element IDs. Mark recorder controls with
+`data-trail-recorder-ignore` so they are excluded from the output. The demo
+application includes **Start recording** and **Stop recording & download YAML**
+controls. The viewer's **Allow recording** setting is persisted locally and
+passed to the target application when a guide is started; recording controls
+remain hidden when it is disabled.
 
 ## Package releases
 
@@ -284,4 +350,24 @@ publishing process.
 
 ## What's intentionally not built (MVP scope)
 
-Per the product spec, the following are out of scope for this MVP but the schema/architecture doesn't prevent adding them later: browser recording, AI-generated guides, Jira/Azure DevOps/GitHub integrations, test result storage, screenshots, analytics, authentication, and cloud hosting.
+Per the product spec, the following are out of scope for this MVP but the
+schema/architecture doesn't prevent adding them later: AI-generated guides,
+Jira/Azure DevOps/GitHub integrations, test result storage, screenshots,
+analytics, authentication, and cloud hosting.
+
+Browser recording is intentionally included as a local-first MVP capability.
+It only exports YAML in the browser; it does not persist recordings to a
+database or upload them to a service.
+
+## Run history and screenshots
+
+When a guide is started, the SDK creates a run in the local SQLite run API.
+The viewer records the overall status and each step's status. If **Allow
+recording** is enabled, the application shows a recording indicator and
+captures a screenshot whenever a step is completed. Screenshots are available
+from the guide's **View test runs** page and can be downloaded individually.
+
+The local API stores its database at `.data/runs.sqlite`. In a deployed
+environment, route `/api` from the viewer and target application to the
+run-history service, and configure the SDK's `runApiUrl` when the API is not
+available at `/api`.

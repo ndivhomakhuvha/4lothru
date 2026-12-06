@@ -4,6 +4,11 @@ const STYLE_ID = "trail-sdk-styles";
 
 const STYLES = `
 .tg-root { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+.tg-recording-indicator {
+  position: fixed; top: 14px; left: 14px; z-index: 3; pointer-events: none;
+  color: #fff; background: #b42318; border-radius: 999px; padding: 5px 10px;
+  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
 .tg-spotlight {
   position: fixed;
   display: none;
@@ -84,6 +89,7 @@ export interface OverlayCallbacks {
   onBack: () => void;
   onExit: () => void;
   onRetry: () => void;
+  recordingEnabled?: boolean;
 }
 
 /** Owns the SDK's self-contained DOM overlay: spotlight highlight + instruction panel. */
@@ -118,6 +124,12 @@ export class Overlay {
 
     this.spotlight = new Spotlight(this.root);
     document.body.appendChild(this.root);
+    if (callbacks.recordingEnabled) {
+      const indicator = document.createElement("div");
+      indicator.className = "tg-recording-indicator";
+      indicator.textContent = "● Recording screenshots";
+      this.root.appendChild(indicator);
+    }
 
     this.previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";

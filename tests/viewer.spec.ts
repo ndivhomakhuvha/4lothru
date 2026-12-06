@@ -1,6 +1,25 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("Viewer", () => {
+  test("lists available guides and persists the recording setting", async ({ page }) => {
+    await page.goto("http://localhost:5173/");
+
+    await expect(page.getByRole("heading", { name: "Releases" })).toBeVisible();
+    await expect(page.locator('a[href="/releases/2026.08.26"]')).toBeVisible();
+    await page.getByRole("checkbox", { name: "Allow recording" }).check();
+    await expect(page.getByRole("checkbox", { name: "Allow recording" })).toBeChecked();
+    await page.reload();
+    await expect(page.getByRole("checkbox", { name: "Allow recording" })).toBeChecked();
+  });
+
+  test("opens a release before showing its guides", async ({ page }) => {
+    await page.goto("http://localhost:5173/");
+    await page.locator('a[href="/releases/2026.08.26"]').click();
+
+    await expect(page.getByRole("heading", { name: "2026.08.26" })).toBeVisible();
+    await expect(page.locator('a[href="/g/2026.08.26/PAY-1245"]')).toBeVisible();
+  });
+
   test("loads a guide and shows its metadata (spec #13)", async ({ page }) => {
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
 
@@ -16,6 +35,15 @@ test.describe("Viewer", () => {
 
     await page.waitForURL(/localhost:3001\/payments\/new\?.*trail=PAY-1245/);
     expect(page.url()).toContain("release=2026.08.26");
+  });
+
+  test("passes the recording setting to the target application", async ({ page }) => {
+    await page.goto("http://localhost:5173/");
+    await page.getByRole("checkbox", { name: "Allow recording" }).check();
+    await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
+    await page.getByRole("button", { name: "Start Test" }).click();
+
+    await page.waitForURL(/localhost:3001\/payments\/new\?.*recording=1/);
   });
 
   test("shows a clear error for a guide that doesn't exist (spec #26)", async ({ page }) => {

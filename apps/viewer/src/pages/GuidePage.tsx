@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { parseGuideJson, type Guide, type GuideValidationIssue } from "@4lothru/guide-schema";
+import { loadSettings } from "../settings";
 
 type LoadState = "loading" | "found" | "not-found" | "network-error" | "server-error" | "invalid";
 
@@ -56,6 +57,7 @@ export default function GuidePage() {
     const url = new URL(guide.start.url);
     url.searchParams.set("trail", guide.id);
     url.searchParams.set("release", release);
+    if (loadSettings().recordingEnabled) url.searchParams.set("recording", "1");
     window.location.href = url.toString();
   }
 
@@ -110,6 +112,7 @@ export default function GuidePage() {
   const g = guide!;
   return (
     <div className="guide-card">
+      <Link className="back-link" to={`/releases/${release}`}>← Back to release</Link>
       <h1>{g.title}</h1>
       <dl className="meta-list">
         <dt>Release</dt>
@@ -118,6 +121,7 @@ export default function GuidePage() {
         <dd>{g.application}</dd>
       </dl>
       <p className="step-count">{g.steps.length} test steps</p>
+      <Link className="back-link" to={`/g/${release}/${guideId}/runs`}>View test runs</Link>
       <button type="button" className="btn btn-primary" onClick={handleStart} disabled={starting}>
         {starting ? "Opening application…" : "Start Test"}
       </button>

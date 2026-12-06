@@ -78,10 +78,43 @@ function setupGuides(): string {
   mkdirSync(releaseDir, { recursive: true });
   writeFileSync(path.join(releaseDir, "YML-GUIDE.yml"), authorGuideYaml("YML-GUIDE"));
   writeFileSync(path.join(releaseDir, "YAML-GUIDE.yaml"), authorGuideYaml("YAML-GUIDE"));
+  writeFileSync(path.join(releaseDir, "renamed-source.yaml"), authorGuideYaml("RENAMED-GUIDE"));
   return guidesRoot;
 }
 
 describe("guideDevServerPlugin", () => {
+  it("serves a catalog of resolved guides", async () => {
+    const request = createHarness(setupGuides());
+    const response = await request(`/guides/index.json`);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual([
+      {
+        id: "RENAMED-GUIDE",
+        title: "RENAMED-GUIDE title",
+        application: "demo-app",
+        release: RELEASE,
+        stepCount: 1,
+        startUrl: "http://localhost:3001/",
+      },
+      {
+        id: "YAML-GUIDE",
+        title: "YAML-GUIDE title",
+        application: "demo-app",
+        release: RELEASE,
+        stepCount: 1,
+        startUrl: "http://localhost:3001/",
+      },
+      {
+        id: "YML-GUIDE",
+        title: "YML-GUIDE title",
+        application: "demo-app",
+        release: RELEASE,
+        stepCount: 1,
+        startUrl: "http://localhost:3001/",
+      },
+    ]);
+  });
+
   it("serves a .yml guide as JSON, same as .yaml", async () => {
     const request = createHarness(setupGuides());
 
@@ -104,5 +137,12 @@ describe("guideDevServerPlugin", () => {
     const response = await request(`/guides/releases/${RELEASE}/NOPE.json`);
     expect(response.statusCode).toBe(404);
     expect(JSON.parse(response.body!)).toEqual({ error: "Guide not found" });
+  });
+
+  it("resolves a guide by YAML id when its source filename differs", async () => {
+    const request = createHarness(setupGuides());
+    const response = await request(`/guides/releases/${RELEASE}/RENAMED-GUIDE.json`);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!).id).toBe("RENAMED-GUIDE");
   });
 });

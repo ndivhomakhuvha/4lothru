@@ -62,8 +62,13 @@ export function resolveDiscoveredGuides(guidesRoot = GUIDES_ROOT): ResolvedGuide
   for (const [release, entries] of releases) {
     const guidesById = new Map<string, AuthorGuide>();
     const duplicateIds = new Set<string>();
+    const releaseMismatches = new Set<string>();
     for (const { result } of entries) {
       if (!result.success) continue;
+      if (result.guide.release !== release) {
+        releaseMismatches.add(result.guide.id);
+        continue;
+      }
       if (guidesById.has(result.guide.id)) duplicateIds.add(result.guide.id);
       else guidesById.set(result.guide.id, result.guide);
     }
@@ -71,6 +76,17 @@ export function resolveDiscoveredGuides(guidesRoot = GUIDES_ROOT): ResolvedGuide
     for (const { source, result } of entries) {
       if (!result.success) {
         results.push({ source, success: false, issues: result.issues });
+      } else if (releaseMismatches.has(result.guide.id) && result.guide.release !== release) {
+        results.push({
+          source,
+          success: false,
+          issues: [
+            {
+              path: "release",
+              message: `Guide release must match its directory release (${release}).`,
+            },
+          ],
+        });
       } else if (duplicateIds.has(result.guide.id)) {
         results.push({
           source,

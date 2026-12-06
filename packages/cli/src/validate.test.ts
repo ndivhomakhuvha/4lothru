@@ -68,7 +68,25 @@ describe("guide discovery and resolution", () => {
           path: "id",
           message: `Duplicate guide id in release ${RELEASE}: DUPLICATE.`,
         });
+
       }
+    }
+  });
+
+  it("rejects a guide whose release does not match its directory", () => {
+    const { guidesRoot, releaseRoot } = createFixture();
+    writeFileSync(path.join(releaseRoot, "wrong-release.yaml"), guideYaml("WRONG").replace(RELEASE, "2099.02.02"));
+
+    const [result] = resolveDiscoveredGuides(guidesRoot);
+
+    expect(result?.success).toBe(false);
+    if (result && !result.success) {
+      expect(result.issues).toEqual([
+        {
+          path: "release",
+          message: `Guide release must match its directory release (${RELEASE}).`,
+        },
+      ]);
     }
   });
 

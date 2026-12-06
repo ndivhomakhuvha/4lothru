@@ -1,14 +1,26 @@
 {
   "name": "4lothru",
   "version": "0.1.0",
-  "description": "Manual testing guides for your application",
+  "description": "Interactive browser testing guides with a TypeScript SDK and CLI for QA teams.",
+  "keywords": [
+    "testing",
+    "manual-testing",
+    "qa",
+    "test-guides",
+    "browser-sdk",
+    "developer-tools"
+  ],
   "license": "MIT",
   "publishConfig": {
     "access": "public"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ndivhomakhuvha/4lothru.git"
+    "url": "git+https://github.com/ndivhomakhuvha/trail.git"
+  },
+  "homepage": "https://github.com/ndivhomakhuvha/trail#readme",
+  "bugs": {
+    "url": "https://github.com/ndivhomakhuvha/trail/issues"
   },
   "type": "module",
   "main": "./dist/index.js",
@@ -21,7 +33,7 @@
     }
   },
   "bin": {
-    "4lothru": "./bin/4lothru.js"
+    "4lothru": "bin/4lothru.js"
   },
   "files": ["bin", "dist"],
   "scripts": {

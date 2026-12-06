@@ -7,20 +7,4 @@ extends: PAY-PAYMENT-SUBMISSION
 start:
   url: http://localhost:3001/payments/new
 
-steps:
-  - id: amount
-    target:
-      label: Amount
-    action: input
-    value: "1000"
-    autoAdvance: true
-    before: submit
-    instruction: "Enter 1000 into the amount field."
-
-  - id: beneficiary
-    target:
-      text: "Beneficiary"
-    action: click
-    autoAdvance: true
-    after: amount
-    instruction: "Select the beneficiary."
+steps: []

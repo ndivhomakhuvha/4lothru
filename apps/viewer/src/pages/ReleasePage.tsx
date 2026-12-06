@@ -1,0 +1,75 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { GuideSummary } from "../catalog";
+import { loadGuideCatalog } from "../catalog";
+import { loadSettings, saveSettings } from "../settings";
+
+export default function ReleasePage() {
+  const { release } = useParams<{ release: string }>();
+  const [guides, setGuides] = useState<GuideSummary[]>([]);
+  const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    void loadGuideCatalog()
+      .then((loaded) => {
+        setGuides(loaded);
+        setState("ready");
+      })
+      .catch(() => setState("error"));
+  }, []);
+
+  const releaseGuides = useMemo(
+    () => guides.filter((guide) => guide.release === release),
+    [guides, release],
+  );
+
+  function toggleRecording(enabled: boolean) {
+    setRecordingEnabled(enabled);
+    saveSettings({ recordingEnabled: enabled });
+  }
+
+  if (state === "loading") return <p className="hint">Loading guides&hellip;</p>;
+  if (state === "error") {
+    return (
+      <div className="error-card">
+        <h1>Unable to load guides</h1>
+        <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="catalog-page">
+      <header className="catalog-header">
+        <div>
+          <Link className="back-link" to="/">← All releases</Link>
+          <p className="eyebrow">Release</p>
+          <h1>{release}</h1>
+          <p className="hint">Select a guide to open the application and start testing.</p>
+        </div>
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={recordingEnabled}
+            onChange={(event) => toggleRecording(event.target.checked)}
+          />
+          <span>Allow recording</span>
+        </label>
+      </header>
+
+      {releaseGuides.length === 0 ? <p className="hint">No guides are available in this release.</p> : null}
+      <div className="guide-list">
+        {releaseGuides.map((guide) => (
+          <Link className="guide-list-item" to={`/g/${guide.release}/${guide.id}`} key={guide.id}>
+            <div>
+              <h2>{guide.title}</h2>
+              <p>{guide.id} · {guide.application}</p>
+            </div>
+            <span>{guide.stepCount} steps →</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -41,31 +41,36 @@ intentionally needs no release, record the reason in the pull request.
 
 ## Preparing a release
 
-Release only from an up-to-date `main` branch after CI is green:
+The `Release 4lothru` workflow manages versions automatically:
 
-```bash
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
-pnpm guides:validate
-pnpm build
-pnpm version-packages
-```
+1. Add a changeset to the pull request with `pnpm changeset`.
+2. Merge the pull request into `main`.
+3. GitHub Actions opens or updates a release PR with the next version and
+   generated changelog.
+4. Merge the release PR.
+5. The workflow validates the release and publishes the new version to npm.
 
-`pnpm version-packages` consumes pending changesets, updates the `4lothru`
-version, and writes its `CHANGELOG.md`. Review and commit those generated
-changes in a dedicated release pull request. Tag the merged release commit
-with an annotated tag such as `4lothru@0.2.0`.
+Do not manually edit the package version or changelog. The release PR is the
+review point for generated version changes.
 
 ## Publishing
 
-The package is configured for public npm publication. Create an npm access
-token with publish access to `4lothru` and save it as the `NPM_TOKEN` secret in
-the `npm-publish` GitHub environment.
-The workflow uses this token for `pnpm publish`; it does not use npm trusted
-publishing/OIDC. The **Publish 4lothru** workflow stages new versions;
-versions already on npm are skipped. A maintainer must approve each staged
-version with npm 2FA before it becomes publicly available.
+The package is configured for public npm publication through npm trusted
+publishing (OIDC); no `NPM_TOKEN` secret is required. In the npm package
+settings for `4lothru`, add a GitHub Actions trusted publisher with these exact
+values:
+
+| Field | Value |
+| --- | --- |
+| Organization or user | `ndivhomakhuvha` |
+| Repository | `trail` |
+| Workflow filename | `publish.yml` |
+| Environment name | `npm-publish` |
+
+Allow direct `npm publish` for this publisher. The workflow uses the npm CLI
+with GitHub's `id-token: write` permission; do not replace it with
+`pnpm publish`, because npm's trusted-publishing exchange is performed by the
+npm CLI. Versions already on npm are skipped.
 
 Test each package's contents before announcing a release:
 
@@ -73,10 +78,10 @@ Test each package's contents before announcing a release:
 pnpm --dir packages/4lothru exec npm pack --dry-run
 ```
 
-From the tagged release commit, manually dispatch the **Publish 4lothru**
-workflow, select the release tag as its ref, and confirm publishing. It
-validates the release before staging `4lothru`. Review and approve the new
-version from npm's **Staged Packages** page before announcing the release.
+The older **Publish 4lothru** workflow remains available for an explicitly
+selected release commit or recovery publish. The protected `npm-publish`
+environment can require maintainer approval before the automatic publish job
+runs.
 
 Run `npm view 4lothru version` after publication and verify the generated
 changelog and tarball contents before announcing the release.
