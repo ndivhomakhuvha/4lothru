@@ -19,7 +19,8 @@ database.exec(`
     url TEXT NOT NULL,
     status TEXT NOT NULL,
     started_at TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    completion_event TEXT
   );
   CREATE TABLE IF NOT EXISTS run_steps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,6 +36,11 @@ database.exec(`
 `);
 try {
   database.exec("ALTER TABLE runs ADD COLUMN total_steps INTEGER NOT NULL DEFAULT 0");
+} catch {
+  // The column already exists.
+}
+try {
+  database.exec("ALTER TABLE runs ADD COLUMN completion_event TEXT");
 } catch {
   // The column already exists.
 }
@@ -111,8 +117,26 @@ const server = createServer(async (request, response) => {
           .get(runId);
         const completedAllSteps = Number(run?.totalSteps ?? 0) > 0 && Number(passed?.count ?? 0) >= Number(run?.totalSteps);
         database
-          .prepare("UPDATE runs SET status = ?, completed_at = ? WHERE id = ?")
-          .run(body.type === "completed" && completedAllSteps ? "passed" : "failed", now, runId);
+          .prepare("UPDATE runs SET status = ?, completed_at = ?, completion_event = ? WHERE id = ?")
+          .run(body.type === "completed" && completedAllSteps ? "passed" : "failed", now, body.type, runId);
+      } else if (body.type === "step-passed") {
+        // Older SDK versions captured the screenshot before sending the final
+        // step-passed event, so "completed" could arrive first and mark an
+        // otherwise successful run as failed. If the run was completed and the
+        // late event fills in the last step, correct the status.
+        const run = database
+          .prepare("SELECT total_steps AS totalSteps, completion_event AS completionEvent FROM runs WHERE id = ?")
+          .get(runId);
+        if (run?.completionEvent === "completed") {
+          const passed = database
+            .prepare("SELECT COUNT(DISTINCT step_index) AS count FROM run_steps WHERE run_id = ? AND status = 'passed'")
+            .get(runId);
+          const completedAllSteps =
+            Number(run.totalSteps ?? 0) > 0 && Number(passed?.count ?? 0) >= Number(run.totalSteps);
+          if (completedAllSteps) {
+            database.prepare("UPDATE runs SET status = 'passed' WHERE id = ?").run(runId);
+          }
+        }
       }
       json(response, 204, {});
       return;
