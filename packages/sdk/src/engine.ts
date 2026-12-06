@@ -4,7 +4,7 @@ import { Overlay } from "./overlay.js";
 import { resolveTarget } from "./target-resolver.js";
 import { waitForElement } from "./dom-watcher.js";
 import { onLocationChange } from "./spa-router.js";
-import { saveCheckpoint, clearCheckpoint } from "./session-storage.js";
+import { saveCheckpoint, clearCheckpoint, clearActiveGuide } from "./session-storage.js";
 import { RunReporter } from "./run-reporter.js";
 
 const DEFAULT_TARGET_TIMEOUT_MS = 10_000;
@@ -54,6 +54,7 @@ export class TrailEngine implements TrailHandle {
       onBack: () => this.back(),
       onExit: () => this.exit(),
       onRetry: () => this.activateCurrentStep(),
+      onRestart: () => this.startOver(),
       recordingEnabled: options.recordingEnabled,
     });
 
@@ -84,14 +85,29 @@ export class TrailEngine implements TrailHandle {
     this.activateCurrentStep();
   }
 
+  /** Restart the guide from step 1, e.g. after a refresh lost the page state. */
+  startOver(): void {
+    if (this.destroyed) return;
+    this.cancelWait?.();
+    this.state.reset();
+    this.activateCurrentStep();
+  }
+
   exit(): void {
     if (this.destroyed) return;
     clearCheckpoint();
+    clearActiveGuide();
     const result = this.completedRun ? this.reporter?.flush() : this.reporter?.exited();
     this.destroy();
     void Promise.resolve(result).then((runId) => {
-      if (runId && this.runViewerUrl) {
-        window.location.assign(`${this.runViewerUrl.replace(/\/$/, "")}/runs/${encodeURIComponent(runId)}`);
+      if (this.runViewerUrl) {
+        const viewer = this.runViewerUrl.replace(/\/$/, "");
+        // Always return the tester to the viewer. If the run service was
+        // unavailable there is no run to open, so fall back to the guide page.
+        const destination = runId
+          ? `${viewer}/runs/${encodeURIComponent(runId)}`
+          : `${viewer}/g/${encodeURIComponent(this.release)}/${encodeURIComponent(this.guide.id)}`;
+        window.location.assign(destination);
         return;
       }
       this.onExitCallback?.();
@@ -254,6 +270,7 @@ export class TrailEngine implements TrailHandle {
         "wrong page, application still loading, UI changed, or the guide is outdated.",
       detail,
       showRetry: true,
+      showRestart: !this.state.isFirst,
     });
   }
 
@@ -261,6 +278,7 @@ export class TrailEngine implements TrailHandle {
     this.cancelWait?.();
     this.overlay.setFocusTarget(null);
     clearCheckpoint();
+    clearActiveGuide();
     this.completedRun = true;
     this.reporter?.completed();
     this.overlay.renderComplete(this.guide.title, this.state.total, () => this.restart());

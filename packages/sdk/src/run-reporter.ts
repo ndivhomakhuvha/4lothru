@@ -1,4 +1,4 @@
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import type { GuideStep } from "../../guide-schema/src/index.js";
 
 export interface RunReporterOptions {

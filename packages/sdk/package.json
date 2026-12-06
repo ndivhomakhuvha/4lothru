@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@4lothru/guide-schema": "workspace:*",
-    "html2canvas": "^1.4.1"
+    "html2canvas-pro": "^2.6.6"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",

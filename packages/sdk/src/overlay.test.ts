@@ -24,4 +24,19 @@ describe("Overlay", () => {
 
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("offers a start-over action when the target is missing", () => {
+    let restarted = 0;
+    const overlay = new Overlay({ ...callbacks, onRestart: () => { restarted += 1; } });
+    overlay.renderError({
+      title: "Target Not Found",
+      message: "The element could not be located.",
+      showRetry: true,
+      showRestart: true,
+    });
+
+    document.querySelector<HTMLButtonElement>(".tg-start-over-btn")!.click();
+    expect(restarted).toBe(1);
+    overlay.destroy();
+  });
 });

@@ -1,8 +1,15 @@
 import { loadGuide } from "./guide-loader.js";
-import { clearCheckpoint, loadCheckpoint } from "./session-storage.js";
+import {
+  clearActiveGuide,
+  clearCheckpoint,
+  loadActiveGuide,
+  loadCheckpoint,
+  saveActiveGuide,
+} from "./session-storage.js";
 import { TrailEngine, type TrailHandle } from "./engine.js";
 import { Overlay } from "./overlay.js";
-import { resolveCheckpointIndex } from "./state.js";
+import { resolveCheckpointIndex, resolveResumeIndex } from "./state.js";
+import { resolveRunTargets } from "./run-config.js";
 import { startRecording } from "./recorder.js";
 import { RunReporter } from "./run-reporter.js";
 
@@ -20,6 +27,12 @@ export interface TrailInitOptions {
   runApiUrl?: string;
   /** Viewer URL used to open the completed run detail page after exiting. */
   runViewerUrl?: string;
+  /**
+   * Resume the last active guide when the URL no longer has `?trail=&release=`,
+   * e.g. after an OAuth/SSO login redirect dropped the query string. Defaults
+   * to `true`; set to `false` to only start guides explicitly requested by URL.
+   */
+  resume?: boolean;
 }
 
 interface ResolvedGuideRequest {
@@ -38,13 +51,18 @@ export function resolveGuideRequest(options: TrailInitOptions): ResolvedGuideReq
     };
   }
 
+  const base = (options.guideBaseUrl ?? "/guides").replace(/\/$/, "");
   const params = new URLSearchParams(window.location.search);
   const guideId = params.get("trail");
   const release = params.get("release");
-  if (!guideId || !release) return null;
+  if (guideId && release) return { url: `${base}/releases/${release}/${guideId}.json`, guideId, release };
 
-  const base = (options.guideBaseUrl ?? "/guides").replace(/\/$/, "");
-  return { url: `${base}/releases/${release}/${guideId}.json`, guideId, release };
+  if (options.resume === false) return null;
+
+  // Login/SSO redirects often return without the query string. Fall back to the
+  // guide that was active before the redirect so the tester can keep going.
+  const active = loadActiveGuide();
+  return active ? { url: active.url, guideId: active.guideId, release: active.release } : null;
 }
 
 function showStandaloneError(title: string, message: string, detail?: string): void {
@@ -52,7 +70,10 @@ function showStandaloneError(title: string, message: string, detail?: string): v
     onNext: () => {},
     onBack: () => {},
     onRetry: () => overlay.destroy(),
-    onExit: () => overlay.destroy(),
+    onExit: () => {
+      clearActiveGuide();
+      overlay.destroy();
+    },
   });
   overlay.renderError({ title, message, detail, showRetry: false });
 }
@@ -60,15 +81,21 @@ function showStandaloneError(title: string, message: string, detail?: string): v
 /**
  * Entry point installed inside the application under test. No-ops (negligible
  * overhead, per spec #34) unless a guide has actually been requested via
- * `options.guideUrl` or the `?trail=&release=` query params.
+ * `options.guideUrl`, the `?trail=&release=` query params, or a previously
+ * active guide that is still being resumed.
  */
 async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null> {
   const request = resolveGuideRequest(options);
   if (!request) return null;
 
+  // Persist before fetching: the request itself can be interrupted by a login
+  // redirect, and the URL we come back to may have lost `?trail=&release=`.
+  if (!options.guideUrl) saveActiveGuide(request);
+
   const result = await loadGuide(request.url);
 
   if (!result.success && result.kind === "not-found") {
+    clearActiveGuide();
     showStandaloneError("4lothru Guide Not Found", `${request.guideId}\nRelease ${request.release}`);
     return null;
   }
@@ -84,6 +111,7 @@ async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null>
   }
 
   if (!result.success) {
+    clearActiveGuide();
     const detail = result.issues?.map((issue) => `${issue.path}: ${issue.message}`).join(" | ");
     showStandaloneError("Invalid 4lothru Guide", `${request.guideId} failed validation.`, detail);
     return null;
@@ -92,10 +120,13 @@ async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null>
   const checkpoint = loadCheckpoint(request.release, result.guide.id);
   const checkpointIndex = resolveCheckpointIndex(result.guide, checkpoint);
   if (checkpoint && checkpointIndex === null) clearCheckpoint();
-  const startIndex = checkpointIndex ?? 0;
+  // A manual refresh can leave the app in a different UI state than the saved
+  // step expects, so prefer the nearest earlier step that is still on screen.
+  const startIndex = checkpoint ? resolveResumeIndex(result.guide, checkpointIndex ?? 0) : 0;
   const params = new URLSearchParams(window.location.search);
+  const { apiUrl, viewerUrl } = resolveRunTargets({ ...options, hostname: window.location.hostname });
   const reporter = new RunReporter({
-    apiUrl: (options.runApiUrl ?? "/api").replace(/\/$/, ""),
+    apiUrl,
     guideId: result.guide.id,
     release: request.release,
     totalSteps: result.guide.steps.length,
@@ -108,7 +139,7 @@ async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null>
     startIndex,
     reporter,
     recordingEnabled: params.get("recording") === "1",
-    runViewerUrl: options.runViewerUrl ?? (window.location.hostname === "localhost" ? "http://localhost:5173" : undefined),
+    runViewerUrl: viewerUrl,
   });
 }
 

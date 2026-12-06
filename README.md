@@ -119,6 +119,17 @@ tests/                Playwright end-to-end tests
 
 ## Create a guide
 
+Create guide files under `guides/releases/<release>/` in your project (this
+repository's own guides live there as examples). The release folder name, the
+YAML `release` field, and the guide's `id` matter:
+
+```text
+guides/
+  releases/
+    2026.08.26/
+      PAY-1245.yaml
+```
+
 ```yaml
 id: PAY-1245
 title: Create a Payment
@@ -156,6 +167,12 @@ steps:
     action: verify
     instruction: "Verify that the payment was successful."
 ```
+
+Run `npx 4lothru validate` from the project root that contains `guides/`.
+`npx 4lothru build` reads `guides/releases/` and writes JSON to
+`dist/releases/<release>/<id>.json` plus a catalog at `dist/index.json`. The
+output is named by YAML `id`, so the source filename does not have to match the
+id (but keeping them aligned is less confusing).
 
 Supported actions: `click`, `input`, `select`, `verify`, `navigate`, `wait`. Set `autoAdvance: true` on an `input`, `select`, or `click` step to continue as soon as its required value or action is completed. Guides are declarative — the SDK never executes guide content as code.
 

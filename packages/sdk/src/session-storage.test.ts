@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearCheckpoint, loadCheckpoint, saveCheckpoint } from "./session-storage.js";
+import {
+  clearActiveGuide,
+  clearCheckpoint,
+  loadActiveGuide,
+  loadCheckpoint,
+  saveActiveGuide,
+  saveCheckpoint,
+} from "./session-storage.js";
 
 const checkpoint = {
   release: "2026.08.26",
@@ -38,5 +45,37 @@ describe("session checkpoint storage", () => {
     clearCheckpoint();
 
     expect(loadCheckpoint(checkpoint.release, checkpoint.guideId)).toBeNull();
+  });
+});
+
+describe("session active guide storage", () => {
+  const activeGuide = {
+    release: "2026.08.26",
+    guideId: "PAY-1245",
+    url: "/guides/releases/2026.08.26/PAY-1245.json",
+  };
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("round-trips the active guide so auth redirects can resume it", () => {
+    saveActiveGuide(activeGuide);
+
+    expect(loadActiveGuide()).toEqual(activeGuide);
+  });
+
+  it("clears malformed active guide records", () => {
+    sessionStorage.setItem("trail:active-guide", JSON.stringify({ release: "2026.08.26" }));
+
+    expect(loadActiveGuide()).toBeNull();
+    expect(sessionStorage.getItem("trail:active-guide")).toBeNull();
+  });
+
+  it("clearActiveGuide removes a saved guide", () => {
+    saveActiveGuide(activeGuide);
+    clearActiveGuide();
+
+    expect(loadActiveGuide()).toBeNull();
   });
 });

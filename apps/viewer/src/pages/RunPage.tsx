@@ -2,7 +2,15 @@ import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 
 type Step = { stepId: string; status: string; detail?: string; screenshot?: string };
-type Run = { id: string; guideId: string; release: string; status: string; startedAt: string; steps: Step[] };
+type Run = {
+  id: string;
+  guideId: string;
+  release: string;
+  status: string;
+  startedAt: string;
+  recordingEnabled?: boolean;
+  steps: Step[];
+};
 
 export default function RunPage() {
   const { runId } = useParams<{ runId: string }>();
@@ -19,6 +27,13 @@ export default function RunPage() {
       <Link className="back-link" to={`/g/${run.release}/${run.guideId}`}>← Back to guide</Link>
       <h1>Run {run.status}</h1>
       <p className="hint">{new Date(run.startedAt).toLocaleString()}</p>
+      {run.steps.some((step) => step.screenshot) ? null : (
+        <p className="hint">
+          {run.recordingEnabled
+            ? "No screenshots were captured for this run."
+            : "Screenshots weren't captured because \"Allow recording\" was off when this run started."}
+        </p>
+      )}
       <div className="catalog-list">
         {run.steps.map((step) => (
           <div className="catalog-item" key={`${step.stepId}-${step.status}`}>

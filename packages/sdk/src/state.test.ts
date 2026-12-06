@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Guide } from "@4lothru/guide-schema";
-import { GuideState, resolveCheckpointIndex } from "./state.js";
+import { GuideState, resolveCheckpointIndex, resolveResumeIndex } from "./state.js";
 import type { GuideCheckpoint } from "./session-storage.js";
 
 function makeGuide(stepCount: number): Guide {
@@ -78,5 +78,59 @@ describe("GuideState", () => {
     };
 
     expect(resolveCheckpointIndex(guide, checkpoint)).toBeNull();
+  });
+});
+
+function makeFormGuide(): Guide {
+  return {
+    id: "TEST-2",
+    title: "Create a farm",
+    application: "demo",
+    release: "2026.08.26",
+    start: { url: "http://localhost:3001/farm" },
+    steps: [
+      { id: "open", action: "click", target: { role: "button", name: "Add Farm" }, instruction: "Open" },
+      {
+        id: "name",
+        action: "input",
+        target: { role: "textbox", name: "Farm name" },
+        value: "MyFarm",
+        instruction: "Type",
+      },
+      { id: "verify", action: "verify", target: { text: "MyFarm" }, instruction: "Verify" },
+    ],
+  };
+}
+
+describe("resolveResumeIndex", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("keeps the checkpoint when its target is still on screen", () => {
+    document.body.innerHTML = `<button>Add Farm</button><input aria-label="Farm name" />`;
+    expect(resolveResumeIndex(makeFormGuide(), 1)).toBe(1);
+  });
+
+  it("rewinds to the nearest earlier step that is still reachable after a refresh", () => {
+    document.body.innerHTML = `<button>Add Farm</button>`;
+    expect(resolveResumeIndex(makeFormGuide(), 1)).toBe(0);
+  });
+
+  it("does not rewind non-interaction steps whose target may load asynchronously", () => {
+    document.body.innerHTML = `<button>Add Farm</button>`;
+    expect(resolveResumeIndex(makeFormGuide(), 2)).toBe(2);
+  });
+
+  it("keeps the checkpoint when no earlier target is present yet", () => {
+    expect(resolveResumeIndex(makeFormGuide(), 1)).toBe(1);
+  });
+
+  it("always starts at the first step when there is no earlier position", () => {
+    expect(resolveResumeIndex(makeFormGuide(), 0)).toBe(0);
   });
 });
