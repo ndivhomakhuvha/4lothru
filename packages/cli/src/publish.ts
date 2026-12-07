@@ -1,9 +1,11 @@
 import { resolveDiscoveredGuides } from "./validate.js";
+import { loadCheckConfig } from "./check.js";
 import type { Guide } from "@4lothru/guide-schema";
 
 export interface PublishOptions {
   apiUrl?: string;
   apiKey?: string;
+  cwd?: string;
   guidesRoot?: string;
   application?: string;
   release?: string;
@@ -19,8 +21,14 @@ interface PublishResult {
 }
 
 export async function publishGuides(options: PublishOptions = {}): Promise<PublishResult[]> {
-  const apiUrl = (options.apiUrl ?? process.env.GUIDE_CLOUD_API_URL ?? "").replace(/\/$/, "");
+  const config = loadCheckConfig(options.cwd);
+  const apiUrl = (options.apiUrl ?? process.env.GUIDE_CLOUD_API_URL ?? config.cloud?.apiUrl ?? "").replace(
+    /\/$/,
+    "",
+  );
   const apiKey = options.apiKey ?? process.env.GUIDE_CLOUD_API_KEY ?? "";
+  const application = options.application ?? process.env.GUIDE_APPLICATION ?? config.cloud?.application;
+  const release = options.release ?? process.env.GUIDE_RELEASE ?? config.cloud?.release;
   if (!apiUrl) throw new Error("Missing --api-url (or GUIDE_CLOUD_API_URL).");
   if (!apiKey && !options.dryRun) throw new Error("Missing --api-key (or GUIDE_CLOUD_API_KEY).");
 
@@ -38,8 +46,8 @@ export async function publishGuides(options: PublishOptions = {}): Promise<Publi
   const selected = results.filter((result): result is Extract<typeof result, { success: true }> => {
     if (!result.success) return false;
     return (
-      (!options.application || result.guide.application === options.application) &&
-      (!options.release || result.source.release === options.release) &&
+      (!application || result.guide.application === application) &&
+      (!release || result.source.release === release) &&
       (!options.guide || result.guide.id === options.guide)
     );
   });

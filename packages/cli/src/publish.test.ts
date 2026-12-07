@@ -112,4 +112,32 @@ describe("publishGuides", () => {
     const guidesRoot = createFixture();
     await expect(publishGuides({ apiKey: "4l_test", guidesRoot })).rejects.toThrow(/api-url/i);
   });
+
+  it("reads cloud defaults from 4lothru.config.json", async () => {
+    const guidesRoot = createFixture();
+    const cwd = path.resolve(guidesRoot, "../../..");
+    writeFileSync(
+      path.join(cwd, "4lothru.config.json"),
+      JSON.stringify({
+        cloud: {
+          apiUrl: "https://cloud.example.com/",
+          application: "demo-bank",
+          release: RELEASE,
+        },
+      }),
+    );
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        requests.push(url);
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }),
+    );
+
+    const results = await publishGuides({ apiKey: "4l_test", cwd, guidesRoot });
+
+    expect(results.map((result) => result.status)).toEqual(["published", "published"]);
+    expect(requests[0]).toBe(`https://cloud.example.com/api/guides/${RELEASE}/PAY-1`);
+  });
 });

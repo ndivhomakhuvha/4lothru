@@ -4,7 +4,11 @@ import { runBuild } from "./build.js";
 import { runPreview } from "./preview.js";
 import { runCheck } from "./check.js";
 import { runInit } from "./init.js";
+import { runLogin } from "./login.js";
 import { runPublish } from "./publish.js";
+import { loadEnvFiles } from "./env.js";
+
+loadEnvFiles();
 
 const program = new Command();
 
@@ -64,13 +68,54 @@ program
 
 program
   .command("init")
-  .description("Set up 4lothru config and a nightly guide health workflow")
+  .description("Set up 4lothru config, cloud publishing, and a nightly guide health workflow")
   .option("--yes", "Use the detected defaults without prompting")
   .option("--force", "Overwrite existing files")
   .option("--from-install", "Internal: run from the package postinstall hook")
-  .action(async (options: { yes?: boolean; force?: boolean; fromInstall?: boolean }) => {
+  .option("--cloud", "Configure publishing guides to a 4lothru cloud workspace")
+  .option("--api-url <url>", "Cloud API URL for --cloud")
+  .option("--api-key <key>", "Workspace API key for --cloud (written to .env.local, not tracked)")
+  .action(
+    async (options: {
+      yes?: boolean;
+      force?: boolean;
+      fromInstall?: boolean;
+      cloud?: boolean;
+      apiUrl?: string;
+      apiKey?: string;
+    }) => {
+      try {
+        await runInit({
+          yes: options.yes,
+          force: options.force,
+          fromInstall: options.fromInstall,
+          cloud: options.cloud,
+          cloudApiUrl: options.apiUrl,
+          cloudApiKey: options.apiKey,
+        });
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : error);
+        process.exitCode = 1;
+      }
+    },
+  );
+
+program
+  .command("login")
+  .description("Sign in and save a workspace API key to .env.local")
+  .option("--api-url <url>", "Cloud API URL")
+  .option("--email <email>", "Account email")
+  .option("--workspace <name>", "Workspace name, slug, or id")
+  .action(async (options: { apiUrl?: string; email?: string; workspace?: string }) => {
     try {
-      await runInit({ yes: options.yes, force: options.force, fromInstall: options.fromInstall });
+      const result = await runLogin({
+        apiUrl: options.apiUrl,
+        email: options.email,
+        workspace: options.workspace,
+      });
+      console.log(`Signed in to ${result.apiUrl}.`);
+      console.log(`Workspace: ${result.workspace.name} (${result.workspace.slug}).`);
+      console.log(`Saved GUIDE_CLOUD_API_URL and GUIDE_CLOUD_API_KEY to ${result.envFile}.`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       process.exitCode = 1;

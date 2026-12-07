@@ -1,0 +1,72 @@
+name: Publish guides
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "guides/releases/**"
+      - ".github/workflows/publish-guides.yml"
+  workflow_dispatch:
+    inputs:
+      application:
+        description: "Only publish guides for this application (overrides GUIDE_APPLICATION)"
+        required: false
+        type: string
+      release:
+        description: "Only publish guides in this release (overrides GUIDE_RELEASE)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-guides
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish to cloud
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.1.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Publish guides
+        shell: bash
+        env:
+          GUIDE_CLOUD_API_URL: ${{ vars.GUIDE_CLOUD_API_URL }}
+          GUIDE_CLOUD_API_KEY: ${{ secrets.GUIDE_CLOUD_API_KEY }}
+          GUIDE_APPLICATION: ${{ github.event.inputs.application || vars.GUIDE_APPLICATION }}
+          GUIDE_RELEASE: ${{ github.event.inputs.release || vars.GUIDE_RELEASE }}
+        run: |
+          if [ -z "$GUIDE_CLOUD_API_URL" ]; then
+            echo "::error::Set the GUIDE_CLOUD_API_URL repository variable."
+            exit 1
+          fi
+          if [ -z "$GUIDE_CLOUD_API_KEY" ]; then
+            echo "::error::Set the GUIDE_CLOUD_API_KEY repository secret."
+            exit 1
+          fi
+
+          args=()
+          if [ -n "$GUIDE_APPLICATION" ]; then args+=(--application "$GUIDE_APPLICATION"); fi
+          if [ -n "$GUIDE_RELEASE" ]; then args+=(--release "$GUIDE_RELEASE"); fi
+
+          pnpm guides:publish "${args[@]}"

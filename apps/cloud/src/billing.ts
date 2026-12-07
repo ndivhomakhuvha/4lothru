@@ -46,7 +46,8 @@ export function billingConfigured(env: BillingEnv): boolean {
 }
 
 export async function getBillingStatus(
-  db: Database,
+  controlDb: Database,
+  dataDb: Database | null,
   workspace: WorkspaceContext,
   env: BillingEnv,
 ): Promise<BillingStatus> {
@@ -58,9 +59,9 @@ export async function getBillingStatus(
     currentPeriodEnd: workspace.currentPeriodEnd,
     configured: billingConfigured(env),
     usage: {
-      members: await countMembers(db, workspace.id),
-      guides: await countHostedGuides(db, workspace.id),
-      runs: await countRuns(db, workspace.id, cutoff),
+      members: await countMembers(controlDb, workspace.id),
+      guides: dataDb ? await countHostedGuides(dataDb, workspace.id) : 0,
+      runs: dataDb ? await countRuns(dataDb, workspace.id, cutoff) : 0,
     },
   };
 }

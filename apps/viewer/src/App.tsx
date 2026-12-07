@@ -11,6 +11,7 @@ import MembersPage from "./pages/MembersPage";
 import AuditPage from "./pages/AuditPage";
 import InvitePage from "./pages/InvitePage";
 import EditorPage from "./pages/EditorPage";
+import SettingsPage from "./pages/SettingsPage";
 
 function ViewerRoutes() {
   return (
@@ -22,6 +23,7 @@ function ViewerRoutes() {
       <Route path="/runs/:runId" element={<RunPage />} />
       <Route path="/billing" element={<BillingPage />} />
       <Route path="/members" element={<MembersPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
       <Route path="/audit" element={<AuditPage />} />
       <Route path="/invite/:token" element={<InvitePage />} />
       <Route path="/editor" element={<EditorPage />} />

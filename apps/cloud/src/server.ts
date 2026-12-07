@@ -73,6 +73,13 @@ import { MailService } from "./mail.js";
 import { completeSso, ssoConfigFromEnv, ssoConfigured, startSso, SSO_COOKIE } from "./sso.js";
 import { RateLimiter } from "./rate-limit.js";
 import { startMaintenance } from "./maintenance.js";
+import {
+  getWorkspaceDataDatabase,
+  getWorkspaceDatabaseStatus,
+  provisionWorkspaceDatabase,
+  testWorkspaceDatabase,
+  WorkspaceDataError,
+} from "./workspace-db.js";
 import { GuideSchema } from "@4lothru/guide-schema";
 
 export interface CloudEnv extends BillingEnv {
@@ -82,6 +89,7 @@ export interface CloudEnv extends BillingEnv {
   host?: string;
   guideTokenSecret?: string;
   publicApiUrl?: string;
+  workspaceDbSecret?: string;
 }
 
 export interface CloudServerOptions {
@@ -115,6 +123,7 @@ function envWithDefaults(env: Partial<CloudEnv>): CloudEnv {
     host: env.host ?? process.env.CLOUD_HOST ?? "0.0.0.0",
     guideTokenSecret: env.guideTokenSecret ?? process.env.GUIDE_TOKEN_SECRET ?? "dev-guide-token-secret",
     publicApiUrl: env.publicApiUrl ?? process.env.PUBLIC_API_URL,
+    workspaceDbSecret: env.workspaceDbSecret || process.env.WORKSPACE_DB_SECRET || undefined,
   };
 }
 
@@ -221,13 +230,22 @@ async function requireGuideWriter(
 
 function requireOwner(workspace: WorkspaceContext): void {
   if (workspace.role !== "owner" && workspace.role !== "admin") {
-    throw new HttpError(403, "Only workspace owners can change billing.");
+    throw new HttpError(403, "Only workspace owners and admins can do that.");
   }
 }
 
 function requireAdmin(workspace: WorkspaceContext): void {
   if (!isAdminRole(workspace.role)) {
     throw new HttpError(403, "Only workspace owners and admins can do that.");
+  }
+}
+
+async function dataDbFor(db: Database, workspaceId: string): Promise<Database> {
+  try {
+    return await getWorkspaceDataDatabase(db, workspaceId);
+  } catch (error) {
+    if (error instanceof WorkspaceDataError) throw new HttpError(error.status, error.message);
+    throw error;
   }
 }
 
@@ -256,6 +274,10 @@ const loginSchema = z.object({
 
 const workspaceSchema = z.object({
   name: z.string().min(1).max(100),
+});
+
+const workspaceDatabaseSchema = z.object({
+  databaseUrl: z.string().min(1).max(4000),
 });
 
 const checkoutSchema = z.object({
@@ -337,7 +359,8 @@ async function handle(
   if (method === "GET" && publicGuideMatch) {
     const payload = verifyGuideToken(decodeURIComponent(publicGuideMatch[1]!), env.guideTokenSecret!);
     if (!payload) throw new HttpError(404, "Guide link is invalid or expired.");
-    const guide = await getHostedGuide(db, payload.workspaceId, payload.release, payload.guideId);
+    const dataDb = await dataDbFor(db, payload.workspaceId);
+    const guide = await getHostedGuide(dataDb, payload.workspaceId, payload.release, payload.guideId);
     if (!guide) throw new HttpError(404, "Guide not found.");
     sendJson(res, 200, guide);
     return;
@@ -461,13 +484,67 @@ async function handle(
     return;
   }
 
+  const workspaceDatabaseTestMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/database\/test$/);
+  if (workspaceDatabaseTestMatch && method === "POST") {
+    const user = await requireUser(db, req);
+    const workspace = await resolveWorkspace(db, user.id, decodeURIComponent(workspaceDatabaseTestMatch[1]!));
+    if (!workspace) throw new HttpError(404, "Workspace not found.");
+    requireOwner(workspace);
+    const body = await readJsonBody(req, workspaceDatabaseSchema);
+    try {
+      await testWorkspaceDatabase(body.databaseUrl);
+    } catch (error) {
+      if (error instanceof WorkspaceDataError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  const workspaceDatabaseMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/database$/);
+  if (workspaceDatabaseMatch && method === "GET") {
+    const user = await requireUser(db, req);
+    const workspace = await resolveWorkspace(db, user.id, decodeURIComponent(workspaceDatabaseMatch[1]!));
+    if (!workspace) throw new HttpError(404, "Workspace not found.");
+    requireOwner(workspace);
+    sendJson(res, 200, await getWorkspaceDatabaseStatus(db, workspace.id));
+    return;
+  }
+
+  if (workspaceDatabaseMatch && method === "PUT") {
+    const user = await requireUser(db, req);
+    const workspace = await resolveWorkspace(db, user.id, decodeURIComponent(workspaceDatabaseMatch[1]!));
+    if (!workspace) throw new HttpError(404, "Workspace not found.");
+    requireOwner(workspace);
+    const body = await readJsonBody(req, workspaceDatabaseSchema);
+
+    let status;
+    try {
+      status = await provisionWorkspaceDatabase(db, workspace.id, body.databaseUrl, env.workspaceDbSecret);
+    } catch (error) {
+      if (error instanceof WorkspaceDataError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+
+    await recordAudit(db, {
+      workspaceId: workspace.id,
+      userId: user.id,
+      action: "workspace.database.connected",
+      target: status.schemaName,
+      detail: { schemaName: status.schemaName },
+    });
+    sendJson(res, 200, status);
+    return;
+  }
+
   if (method === "GET" && pathname === "/api/guides") {
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
+    const dataDb = await dataDbFor(db, workspace.id);
     sendJson(
       res,
       200,
-      await listHostedGuides(db, workspace.id, {
+      await listHostedGuides(dataDb, workspace.id, {
         userId: user.id,
         isAdmin: isAdminRole(workspace.role),
       }),
@@ -479,8 +556,9 @@ async function handle(
   if (hostedGuideMatch && method === "GET") {
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
+    const dataDb = await dataDbFor(db, workspace.id);
     const record = await getHostedGuideRecord(
-      db,
+      dataDb,
       workspace.id,
       decodeURIComponent(hostedGuideMatch[1]!),
       decodeURIComponent(hostedGuideMatch[2]!),
@@ -511,20 +589,21 @@ async function handle(
       throw new HttpError(400, "Guide id and release must match the URL.");
     }
 
+    const dataDb = await dataDbFor(db, workspace.id);
     const plan = resolvePlan({ plan: workspace.plan, subscriptionStatus: workspace.subscriptionStatus });
-    const existing = await getHostedGuideRecord(db, workspace.id, release, id);
+    const existing = await getHostedGuideRecord(dataDb, workspace.id, release, id);
     const isAdmin = isAdminRole(workspace.role);
     if (existing && userId && !isAdmin && existing.createdBy !== userId) {
       throw new HttpError(403, "Only the guide creator or a workspace admin can edit this guide.");
     }
     if (!existing && plan.maxGuides !== null) {
-      const count = await countHostedGuides(db, workspace.id);
+      const count = await countHostedGuides(dataDb, workspace.id);
       if (count >= plan.maxGuides) {
         throw new HttpError(403, `The ${plan.name} plan allows ${plan.maxGuides} hosted guides. Upgrade to add more.`);
       }
     }
 
-    const result = await saveHostedGuide(db, workspace.id, guide, {
+    const result = await saveHostedGuide(dataDb, workspace.id, guide, {
       createdBy: existing?.createdBy ?? userId,
       visibility,
     });
@@ -533,7 +612,6 @@ async function handle(
       userId,
       action: result === "created" ? "guide.published" : "guide.updated",
       target: `${release}/${id}`,
-      detail: { title: guide.title, stepCount: guide.steps.length },
     });
     sendJson(res, result === "created" ? 201 : 200, { status: result });
     return;
@@ -543,12 +621,13 @@ async function handle(
     const { workspace, userId } = await requireGuideWriter(db, req);
     const release = decodeURIComponent(hostedGuideMatch[1]!);
     const id = decodeURIComponent(hostedGuideMatch[2]!);
-    const existing = await getHostedGuideRecord(db, workspace.id, release, id);
+    const dataDb = await dataDbFor(db, workspace.id);
+    const existing = await getHostedGuideRecord(dataDb, workspace.id, release, id);
     if (!existing) throw new HttpError(404, "Guide not found.");
     if (userId && !isAdminRole(workspace.role) && existing.createdBy !== userId) {
       throw new HttpError(403, "Only the guide creator or a workspace admin can delete this guide.");
     }
-    const deleted = await deleteHostedGuide(db, workspace.id, release, id);
+    const deleted = await deleteHostedGuide(dataDb, workspace.id, release, id);
     if (!deleted) throw new HttpError(404, "Guide not found.");
     await recordAudit(db, {
       workspaceId: workspace.id,
@@ -566,7 +645,8 @@ async function handle(
     const workspace = await requireWorkspace(db, req, user.id);
     const release = decodeURIComponent(shareMatch[1]!);
     const id = decodeURIComponent(shareMatch[2]!);
-    const record = await getHostedGuideRecord(db, workspace.id, release, id);
+    const dataDb = await dataDbFor(db, workspace.id);
+    const record = await getHostedGuideRecord(dataDb, workspace.id, release, id);
     if (!record || !canReadGuide(record, { userId: user.id, isAdmin: isAdminRole(workspace.role) })) {
       throw new HttpError(404, "Guide not found.");
     }
@@ -702,8 +782,9 @@ async function handle(
   if (method === "GET" && pathname === "/api/billing") {
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
+    const dataDb = await getWorkspaceDataDatabase(db, workspace.id).catch(() => null);
     sendJson(res, 200, {
-      ...(await getBillingStatus(db, workspace, env)),
+      ...(await getBillingStatus(db, dataDb, workspace, env)),
       plans: planCatalog(),
       configured: billingConfigured(env),
     });
@@ -755,7 +836,8 @@ async function handle(
     const workspace = await findWorkspaceByApiKey(db, apiKey);
     if (!workspace) throw new HttpError(401, "Invalid API key.");
     const body = await readJsonBody(req, runSchema);
-    const runId = await createRun(db, workspace.id, {
+    const dataDb = await dataDbFor(db, workspace.id);
+    const runId = await createRun(dataDb, workspace.id, {
       guideId: body.guideId,
       release: body.release,
       recordingEnabled: body.recordingEnabled === true,
@@ -773,7 +855,8 @@ async function handle(
     const workspace = await findWorkspaceByApiKey(db, apiKey);
     if (!workspace) throw new HttpError(401, "Invalid API key.");
     const body = await readJsonBody(req, eventSchema);
-    const accepted = await ingestRunEvent(db, workspace.id, decodeURIComponent(eventMatch[1]!), body as IngestEvent);
+    const dataDb = await dataDbFor(db, workspace.id);
+    const accepted = await ingestRunEvent(dataDb, workspace.id, decodeURIComponent(eventMatch[1]!), body as IngestEvent);
     if (!accepted) throw new HttpError(404, "Run not found.");
     sendJson(res, 204, {});
     return;
@@ -783,7 +866,8 @@ async function handle(
   if (runMatch && method === "GET") {
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
-    const run = await getRun(db, workspace.id, decodeURIComponent(runMatch[1]!));
+    const dataDb = await dataDbFor(db, workspace.id);
+    const run = await getRun(dataDb, workspace.id, decodeURIComponent(runMatch[1]!));
     if (!run) throw new HttpError(404, "Run not found.");
     sendJson(res, 200, run);
     return;
@@ -792,7 +876,8 @@ async function handle(
   if (runMatch && method === "DELETE") {
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
-    const deleted = await deleteRun(db, workspace.id, decodeURIComponent(runMatch[1]!));
+    const dataDb = await dataDbFor(db, workspace.id);
+    const deleted = await deleteRun(dataDb, workspace.id, decodeURIComponent(runMatch[1]!));
     if (!deleted) throw new HttpError(404, "Run not found.");
     await recordAudit(db, {
       workspaceId: workspace.id,
@@ -810,11 +895,12 @@ async function handle(
     const workspace = await requireWorkspace(db, req, user.id);
     const plan = resolvePlan({ plan: workspace.plan, subscriptionStatus: workspace.subscriptionStatus });
     const cutoff = retentionCutoff(plan);
+    const dataDb = await dataDbFor(db, workspace.id);
     sendJson(
       res,
       200,
       await listGuideRuns(
-        db,
+        dataDb,
         workspace.id,
         decodeURIComponent(guideRunsMatch[1]!),
         decodeURIComponent(guideRunsMatch[2]!),
@@ -828,7 +914,8 @@ async function handle(
     const user = await requireUser(db, req);
     const workspace = await requireWorkspace(db, req, user.id);
     const plan = resolvePlan({ plan: workspace.plan, subscriptionStatus: workspace.subscriptionStatus });
-    sendJson(res, 200, await listGuideHealth(db, workspace.id, retentionCutoff(plan)));
+    const dataDb = await dataDbFor(db, workspace.id);
+    sendJson(res, 200, await listGuideHealth(dataDb, workspace.id, retentionCutoff(plan)));
     return;
   }
 

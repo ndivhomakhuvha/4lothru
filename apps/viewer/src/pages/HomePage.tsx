@@ -4,6 +4,7 @@ import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
 import { loadSettings, saveSettings } from "../settings";
+import { CLOUD_MODE } from "../cloud";
 
 export default function HomePage() {
   const [guides, setGuides] = useState<GuideSummary[]>([]);
@@ -57,7 +58,13 @@ export default function HomePage() {
       {state === "error" ? (
         <div className="error-card">
           <h2>Unable to load guides</h2>
-          <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
+          {CLOUD_MODE ? (
+            <p>
+              Check the cloud API, or connect a workspace database in <Link to="/settings">Settings</Link>.
+            </p>
+          ) : (
+            <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
+          )}
         </div>
       ) : null}
       {state === "ready" && releases.length === 0 ? <p className="hint">No releases are available.</p> : null}

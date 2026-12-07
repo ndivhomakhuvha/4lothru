@@ -212,6 +212,38 @@ code {
   border-radius: 4px;
 }
 
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.key-value {
+  flex: 1 1 320px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.command-block {
+  margin: 12px 0 24px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: #0f111a;
+  border: 1px solid #252a3b;
+  border-radius: 10px;
+}
+
+.command-block code {
+  padding: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .guide-title-row {
   display: flex;
   align-items: center;
@@ -490,12 +522,32 @@ code {
   font-size: 13px;
 }
 
-.editor-label select {
+.editor-label select,
+.editor-label input,
+.database-form input {
   background: #0f111a;
   color: #f4f5f7;
   border: 1px solid #2a2f42;
   border-radius: 8px;
   padding: 8px 10px;
+}
+
+.database-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.database-form input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.database-status {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
 }
 
 .editor-textarea {

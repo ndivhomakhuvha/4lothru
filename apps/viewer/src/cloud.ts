@@ -140,6 +140,41 @@ export async function loadBilling(): Promise<BillingStatus> {
   return json<BillingStatus>(await apiFetch("/api/billing"));
 }
 
+export interface WorkspaceDatabaseStatus {
+  configured: boolean;
+  status: "active" | "error" | null;
+  schemaName: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+export async function loadWorkspaceDatabase(workspaceId: string): Promise<WorkspaceDatabaseStatus> {
+  return json<WorkspaceDatabaseStatus>(
+    await apiFetch(`/api/workspaces/${encodeURIComponent(workspaceId)}/database`),
+  );
+}
+
+export async function testWorkspaceDatabase(workspaceId: string, databaseUrl: string): Promise<void> {
+  const response = await apiFetch(`/api/workspaces/${encodeURIComponent(workspaceId)}/database/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ databaseUrl }),
+  });
+  await json<{ ok: boolean }>(response);
+}
+
+export async function connectWorkspaceDatabase(
+  workspaceId: string,
+  databaseUrl: string,
+): Promise<WorkspaceDatabaseStatus> {
+  const response = await apiFetch(`/api/workspaces/${encodeURIComponent(workspaceId)}/database`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ databaseUrl }),
+  });
+  return json<WorkspaceDatabaseStatus>(response);
+}
+
 export async function loadWorkspaceApiKey(): Promise<string | null> {
   const workspaceId = activeWorkspaceId();
   if (!workspaceId) return null;

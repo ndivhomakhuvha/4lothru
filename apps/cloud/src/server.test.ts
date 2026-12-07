@@ -123,6 +123,30 @@ describe("cloud API", () => {
     expect(checkout.status).toBe(503);
   });
 
+  it("reports and validates workspace database configuration", async () => {
+    const login = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "owner@example.com", password: "password123" },
+    });
+    const cookie = cookieFrom(login);
+    const me = (await (await api("/api/auth/me", { cookie })).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const workspaceId = me.workspaces[0]!.id;
+
+    const status = await api(`/api/workspaces/${workspaceId}/database`, { cookie, workspaceId });
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({ configured: false, status: null });
+
+    const invalid = await api(`/api/workspaces/${workspaceId}/database/test`, {
+      method: "POST",
+      cookie,
+      workspaceId,
+      body: { databaseUrl: "not-a-postgres-url" },
+    });
+    expect(invalid.status).toBe(400);
+  });
+
   it("ingests runs with an API key and scopes reads to the workspace", async () => {
     const login = await api("/api/auth/login", {
       method: "POST",

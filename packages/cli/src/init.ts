@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { CHECK_CONFIG_FILE, loadCheckConfig } from "./check.js";
+import { normalizeCloudApiUrl, writeEnvValues } from "./cloud.js";
+
+export { normalizeCloudApiUrl } from "./cloud.js";
 
 export type PackageManager = "npm" | "pnpm" | "yarn";
 
@@ -15,6 +18,12 @@ export interface InitAnswers {
   addCheckScript: boolean;
   addPlaywright: boolean;
   packageManager: PackageManager;
+  cloud: boolean;
+  cloudApiUrl: string;
+  cloudApiKey: string;
+  cloudApplication: string;
+  cloudRelease: string;
+  createPublishWorkflow: boolean;
 }
 
 export interface InitOptions {
@@ -22,9 +31,13 @@ export interface InitOptions {
   yes?: boolean;
   force?: boolean;
   fromInstall?: boolean;
+  cloud?: boolean;
+  cloudApiUrl?: string;
+  cloudApiKey?: string;
 }
 
 const HEALTH_WORKFLOW = path.join(".github", "workflows", "guide-health.yml");
+const PUBLISH_WORKFLOW = path.join(".github", "workflows", "publish-guides.yml");
 
 function detectPackageManager(cwd: string): PackageManager {
   if (existsSync(path.join(cwd, "pnpm-lock.yaml"))) return "pnpm";
@@ -48,6 +61,7 @@ export function defaultAnswers(cwd = process.cwd()): InitAnswers {
   const config = loadCheckConfig(cwd);
   const baseUrl = config.baseUrl ?? process.env.GUIDE_TARGET_BASE_URL ?? "http://localhost:3000";
   const application = config.application ?? readPackageName(cwd);
+  const cloudApiUrl = config.cloud?.apiUrl ?? process.env.GUIDE_CLOUD_API_URL ?? "";
 
   return {
     application,
@@ -59,6 +73,12 @@ export function defaultAnswers(cwd = process.cwd()): InitAnswers {
     addCheckScript: true,
     addPlaywright: true,
     packageManager: detectPackageManager(cwd),
+    cloud: Boolean(cloudApiUrl),
+    cloudApiUrl,
+    cloudApiKey: "",
+    cloudApplication: config.cloud?.application ?? application,
+    cloudRelease: config.cloud?.release ?? "",
+    createPublishWorkflow: true,
   };
 }
 
@@ -225,6 +245,86 @@ ${setup}
 ${reportSteps}${failStep}`;
 }
 
+export function buildPublishWorkflow(answers: InitAnswers, cwd = process.cwd()): string {
+  const pm = answers.packageManager;
+  const setup =
+    pm === "pnpm"
+      ? `      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm`
+      : pm === "yarn"
+        ? `      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn`
+        : `      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm`;
+
+  const install =
+    pm === "pnpm"
+      ? "pnpm install --frozen-lockfile"
+      : pm === "yarn"
+        ? "yarn install"
+        : existsSync(path.join(cwd, "package-lock.json"))
+          ? "npm ci"
+          : "npm install";
+
+  const publish =
+    pm === "pnpm"
+      ? "pnpm exec 4lothru publish"
+      : pm === "yarn"
+        ? "yarn 4lothru publish"
+        : "npx 4lothru publish";
+
+  const applicationLine = answers.cloudApplication
+    ? `      GUIDE_APPLICATION: "${answers.cloudApplication}"\n`
+    : "";
+  const releaseLine = answers.cloudRelease ? `      GUIDE_RELEASE: "${answers.cloudRelease}"\n` : "";
+
+  return `name: Publish guides
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "guides/releases/**"
+      - ".github/workflows/publish-guides.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-guides
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish to cloud
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GUIDE_CLOUD_API_URL: "${answers.cloudApiUrl}"
+      GUIDE_CLOUD_API_KEY: \${{ secrets.GUIDE_CLOUD_API_KEY }}
+${applicationLine}${releaseLine}    steps:
+      - uses: actions/checkout@v4
+${setup}
+
+      - name: Install dependencies
+        run: ${install}
+
+      - name: Publish guides
+        run: ${publish}
+`;
+}
+
 function updatePackageJson(cwd: string, answers: InitAnswers): void {
   const file = path.join(cwd, "package.json");
   if (!existsSync(file)) return;
@@ -239,6 +339,12 @@ function updatePackageJson(cwd: string, answers: InitAnswers): void {
   if (answers.addCheckScript) {
     const scripts = (pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<string, string>;
     scripts["guides:check"] = "4lothru check";
+    pkg.scripts = scripts;
+  }
+
+  if (answers.cloud) {
+    const scripts = (pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<string, string>;
+    scripts["guides:publish"] = "4lothru publish";
     pkg.scripts = scripts;
   }
 
@@ -261,20 +367,22 @@ export function writeInitFiles(answers: InitAnswers, cwd = process.cwd(), option
     throw new Error(`${CHECK_CONFIG_FILE} already exists. Re-run with --force to overwrite it.`);
   }
 
-  writeFileSync(
-    configFile,
-    `${JSON.stringify(
-      {
-        application: answers.application,
-        baseUrl: answers.baseUrl,
-        guideBaseUrl: answers.guideBaseUrl,
-        nightlyScan: answers.nightlyScan,
-        health: { githubIssues: answers.reportToGithubIssues },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  const config: Record<string, unknown> = {
+    application: answers.application,
+    baseUrl: answers.baseUrl,
+    guideBaseUrl: answers.guideBaseUrl,
+    nightlyScan: answers.nightlyScan,
+    health: { githubIssues: answers.reportToGithubIssues },
+  };
+  if (answers.cloud && answers.cloudApiUrl) {
+    config.cloud = {
+      apiUrl: answers.cloudApiUrl,
+      ...(answers.cloudApplication ? { application: answers.cloudApplication } : {}),
+      ...(answers.cloudRelease ? { release: answers.cloudRelease } : {}),
+    };
+  }
+
+  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   written.push(configFile);
 
   if (answers.nightlyScan && answers.createWorkflow) {
@@ -284,8 +392,36 @@ export function writeInitFiles(answers: InitAnswers, cwd = process.cwd(), option
     written.push(workflowFile);
   }
 
+  if (answers.cloud && answers.cloudApiUrl && answers.createPublishWorkflow) {
+    const workflowFile = path.join(cwd, PUBLISH_WORKFLOW);
+    mkdirSync(path.dirname(workflowFile), { recursive: true });
+    writeFileSync(workflowFile, buildPublishWorkflow(answers, cwd));
+    written.push(workflowFile);
+  }
+
+  if (answers.cloud && answers.cloudApiUrl && answers.cloudApiKey) {
+    const envFile = writeEnvValues(cwd, {
+      GUIDE_CLOUD_API_URL: answers.cloudApiUrl,
+      GUIDE_CLOUD_API_KEY: answers.cloudApiKey,
+    });
+    written.push(envFile);
+  }
+
   updatePackageJson(cwd, answers);
   return written;
+}
+
+function printCloudNextSteps(answers: InitAnswers): void {
+  if (!answers.cloud || !answers.cloudApiUrl) return;
+  console.log("");
+  console.log("Cloud publishing:");
+  console.log(`  API URL: ${answers.cloudApiUrl}`);
+  if (answers.cloudApiKey) {
+    console.log("  Saved GUIDE_CLOUD_API_KEY to .env.local.");
+  } else {
+    console.log("  For local publishes, put GUIDE_CLOUD_API_KEY in .env or export it.");
+  }
+  console.log("  Add GUIDE_CLOUD_API_KEY as a GitHub Actions repository secret for CI.");
 }
 
 export async function runInit(options: InitOptions = {}): Promise<InitAnswers | null> {
@@ -295,7 +431,19 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
 
   if (options.yes) {
     const answers = { ...defaults };
+    if (options.cloud) {
+      answers.cloud = true;
+      answers.cloudApiUrl = normalizeCloudApiUrl(
+        options.cloudApiUrl ?? process.env.GUIDE_CLOUD_API_URL ?? defaults.cloudApiUrl,
+      );
+      answers.cloudApiKey = options.cloudApiKey ?? process.env.GUIDE_CLOUD_API_KEY ?? "";
+      answers.cloudApplication = answers.cloudApplication || answers.application;
+      answers.createPublishWorkflow = true;
+    } else if (options.cloudApiUrl) {
+      throw new Error("Pass --cloud together with --api-url.");
+    }
     writeInitFiles(answers, cwd, { force: options.force || !configExists });
+    printCloudNextSteps(answers);
     return answers;
   }
 
@@ -339,6 +487,35 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
       ? true
       : await askBoolean(rl, "Add @playwright/test for browser checks?", true);
 
+    const cloud = options.cloud ?? (await askBoolean(rl, "Publish guides to a 4lothru cloud workspace?", defaults.cloud));
+    let cloudApiUrl = "";
+    let cloudApiKey = "";
+    let cloudApplication = application;
+    let cloudRelease = "";
+    let createPublishWorkflow = false;
+    if (cloud) {
+      const enteredApiUrl =
+        options.cloudApiUrl ??
+        (await askText(rl, "Cloud API URL", defaults.cloudApiUrl || "http://localhost:8788"));
+      cloudApiUrl = normalizeCloudApiUrl(enteredApiUrl);
+      const existingKey = process.env.GUIDE_CLOUD_API_KEY ?? "";
+      cloudApiKey = await askText(
+        rl,
+        existingKey
+          ? "Workspace API key (already set; press Enter to keep)"
+          : "Workspace API key (optional, saved to .env.local)",
+        "",
+      );
+      cloudApiKey ||= existingKey;
+      cloudApplication = await askText(
+        rl,
+        "Guide application for cloud publishes",
+        defaults.cloudApplication || application,
+      );
+      cloudRelease = await askText(rl, "Only publish one release? (optional)", defaults.cloudRelease);
+      createPublishWorkflow = await askBoolean(rl, "Create .github/workflows/publish-guides.yml?", true);
+    }
+
     const answers: InitAnswers = {
       application,
       baseUrl,
@@ -349,6 +526,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
       addCheckScript,
       addPlaywright,
       packageManager: defaults.packageManager,
+      cloud,
+      cloudApiUrl,
+      cloudApiKey,
+      cloudApplication,
+      cloudRelease,
+      createPublishWorkflow,
     };
 
     console.log("");
@@ -356,6 +539,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
     console.log(`Base URL:     ${answers.baseUrl}`);
     console.log(`Guide URL:    ${answers.guideBaseUrl}`);
     console.log(`Nightly scan: ${answers.nightlyScan ? "yes" : "no"}`);
+    console.log(`Cloud:        ${answers.cloud ? answers.cloudApiUrl : "no"}`);
     console.log("");
 
     const write = await askBoolean(rl, "Write these files?", true);
@@ -367,6 +551,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
     const written = writeInitFiles(answers, cwd, { force: true });
     console.log("");
     for (const file of written) console.log(`✓ ${path.relative(cwd, file)}`);
+    printCloudNextSteps(answers);
     if (answers.addPlaywright) {
       const install =
         answers.packageManager === "pnpm"

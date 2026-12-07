@@ -39,7 +39,13 @@ export default function ReleasePage() {
     return (
       <div className="error-card">
         <h1>Unable to load guides</h1>
-        <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
+        {CLOUD_MODE ? (
+          <p>
+            Check the cloud API, or connect a workspace database in <Link to="/settings">Settings</Link>.
+          </p>
+        ) : (
+          <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
+        )}
       </div>
     );
   }

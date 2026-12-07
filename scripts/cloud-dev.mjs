@@ -41,6 +41,7 @@ process.once("SIGTERM", () => shutdown(0));
 start("cloud", "pnpm", ["--filter", "@4lothru/cloud", "dev"], {});
 start("viewer", "pnpm", ["--filter", "@4lothru/viewer", "dev"], {
   CLOUD_API_URL: process.env.CLOUD_API_URL ?? "http://localhost:8788",
+  VITE_CLOUD_API_URL: process.env.CLOUD_API_URL ?? "http://localhost:8788",
   VITE_CLOUD_MODE: "true",
 });
 start("demo", "pnpm", ["--filter", "@4lothru/demo-app", "dev"], {});

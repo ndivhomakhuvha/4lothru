@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  activeWorkspaceId,
   chooseWorkspace,
   loadMe,
   logout,
@@ -26,6 +27,12 @@ export default function CloudShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, []);
+
+  useEffect(() => {
+    if (!me || me.workspaces.length === 0) return;
+    const current = chooseWorkspace(me);
+    if (current && activeWorkspaceId() !== current.id) setActiveWorkspaceId(current.id);
+  }, [me]);
 
   if (me === undefined) return <p className="hint">Loading your workspace…</p>;
   if (me === null) {
@@ -69,9 +76,14 @@ export default function CloudShell({ children }: { children: ReactNode }) {
             Billing
           </Link>
           {workspace && (workspace.role === "owner" || workspace.role === "admin") ? (
-            <Link className="back-link" to="/members">
-              Members
-            </Link>
+            <>
+              <Link className="back-link" to="/members">
+                Members
+              </Link>
+              <Link className="back-link" to="/settings">
+                Settings
+              </Link>
+            </>
           ) : null}
           <span className="hint">{me.user.email}</span>
           <button

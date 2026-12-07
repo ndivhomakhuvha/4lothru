@@ -55,6 +55,31 @@ http://localhost:5173/
 Click a release, select a guide, then click **Start Test** — the demo app opens
 with the guide running inside it.
 
+## Adopt 4lothru
+
+**Manual testers** — no CLI or Git required:
+
+1. An owner connects the workspace's PostgreSQL database once in **Settings**.
+   After that, test data lives in the team's database, not the control plane.
+2. Open the team's cloud viewer and sign in, or accept a workspace invite.
+3. Open a release and choose **New guide** (or `/editor`).
+4. Paste JSON/YAML — including YAML downloaded by the SDK recorder — and save.
+5. Click **Start Test** and work through the steps inside the application.
+
+**Automation testers** — keep guides as code and publish from CI:
+
+```bash
+npm install 4lothru
+npx 4lothru login --api-url https://guides.example.com
+npx 4lothru init --cloud
+npx 4lothru publish
+```
+
+`login` stores the workspace key in `.env.local`, `init --cloud` writes
+`4lothru.config.json` plus `.github/workflows/publish-guides.yml`, and `publish`
+uploads every valid guide. Only the `GUIDE_CLOUD_API_KEY` repository secret is
+needed for the generated workflow.
+
 ## Architecture
 
 ```
@@ -273,6 +298,30 @@ Trail.init();
 
 That's it. `init()` is a no-op unless the page was opened with `?trail=<id>&release=<release>` (or you pass `guideUrl` explicitly), so it has negligible overhead when no guide is active. The SDK has no dependency on React, Angular, Vue, or Svelte — it works against the raw DOM.
 
+To connect the project to a hosted workspace, sign in once:
+
+```bash
+npx 4lothru login --api-url https://guides.example.com
+```
+
+The CLI asks for your email and password, fetches the workspace API key, and
+stores `GUIDE_CLOUD_API_URL` and `GUIDE_CLOUD_API_KEY` in `.env.local` (added to
+`.gitignore`). Then generate the project config and CI workflow:
+
+```bash
+npx 4lothru init --cloud
+```
+
+This writes the cloud API URL to `4lothru.config.json`, adds a
+`guides:publish` script, and generates `.github/workflows/publish-guides.yml`
+without writing the key into any tracked file. The workflow publishes guides
+on pushes to `main`; add `GUIDE_CLOUD_API_KEY` as a repository secret for CI.
+For local publishes, the CLI reads `.env` and `.env.local` automatically.
+
+You can also skip `login` and run `npx 4lothru init --cloud --api-url ...`,
+then paste a key from the viewer's **Settings** page. Workspace owners and
+admins can reveal and copy it there.
+
 ## Set up checks and nightly scans
 
 When the package is installed in an interactive terminal, its postinstall hook
@@ -338,6 +387,29 @@ SPA route changes (React Router, Vue Router, Angular Router, or anything else) a
 history and scheduled checks, while the SDK, CLI, and local viewer remain free
 and self-hostable.
 
+### Data ownership
+
+- **Local mode** reads guides from YAML in your repository and needs no server
+  or database.
+- **Cloud mode splits the control plane from the data plane.** The control
+  database holds accounts, sessions, teams/workspaces, memberships, invites, API
+  keys, billing, audit metadata, and an **encrypted** connection string per
+  workspace. It never stores guide content, runs, steps, screenshots, or health
+  data.
+- **Workspace data lives in the customer's PostgreSQL.** When an owner connects
+  a database in **Settings**, the API creates a dedicated schema
+  (`_4lothru_<workspace-id>`), copies any existing workspace data into it, and
+  removes the control-plane copy. Guides, runs, screenshots, and health are read
+  and written only from that database.
+- **Self-hosted deployments** can use one Postgres instance for both planes by
+  setting `DATABASE_URL`; workspace data still goes to the same database unless
+  a workspace connects a separate one.
+- There is **no telemetry**. The SDK reports run events only when the viewer or
+  CLI explicitly supplies an API URL and workspace key.
+
+See [`docs/self-hosting.md`](docs/self-hosting.md) for a production deployment
+against your own Postgres.
+
 ```bash
 pnpm cloud:dev
 ```
@@ -351,9 +423,11 @@ Create a workspace, sign in, and open
 - **Team** — 25 members, 100 hosted guides, 90-day history, scheduled checks and integrations.
 - **Enterprise** — unlimited members and guides, 365-day history, SSO and self-hosting.
 
-Local development uses an embedded Postgres (PGlite) under `.data/cloud`. Set
-`DATABASE_URL` for a real Postgres instance. Copy `apps/cloud/.env.example` to
-`apps/cloud/.env` for SMTP, OIDC, and Stripe settings; `.env` is gitignored.
+The control plane needs `DATABASE_URL`, which is required in production. Set
+`WORKSPACE_DB_SECRET` to encrypt workspace connection strings. Local development
+uses an embedded Postgres (PGlite) under `.data/cloud` and never runs in
+production. Copy `apps/cloud/.env.example` to `apps/cloud/.env` for SMTP, OIDC,
+and Stripe settings; `.env` is gitignored.
 Stripe checkout and the customer portal activate when `STRIPE_SECRET_KEY`,
 `STRIPE_PRICE_TEAM`, and `STRIPE_WEBHOOK_SECRET` are configured. See
 [`apps/cloud/README.md`](apps/cloud/README.md) for the API surface and setup.
@@ -365,14 +439,33 @@ GUIDE_CLOUD_API_URL=http://localhost:8788 GUIDE_CLOUD_API_KEY=4l_... \
 pnpm guides:publish --application demo-bank --release 2026.08.26
 ```
 
+To publish automatically from CI, [`.github/workflows/publish-guides.yml`](.github/workflows/publish-guides.yml)
+runs on pushes to `main` that touch `guides/releases/**`. Configure these in the
+repository settings:
+
+- **Variable** `GUIDE_CLOUD_API_URL` — public URL of the cloud API.
+- **Secret** `GUIDE_CLOUD_API_KEY` — workspace API key.
+- Optional **variables** `GUIDE_APPLICATION` and `GUIDE_RELEASE` to limit which
+  local guides are published.
+
+The API must be reachable from GitHub's runners; `http://localhost:8788` only
+works with a self-hosted runner or a tunnel. Publishing is an upsert, so
+deleting a YAML file does not delete the hosted guide, and a guide created in
+the viewer's editor is overwritten when a local guide with the same release and
+id is published. Run `npx 4lothru init --cloud` to generate this workflow in
+another project.
+
+Workspace owners and admins can open **Settings** in the cloud viewer to reveal
+and copy the workspace API key, along with ready-to-run CLI and CI snippets.
+
 The hosted viewer switches its catalog and guide loading to the workspace API.
 `Start Test` creates a short-lived signed guide URL so the application under
 test can fetch the guide without a workspace session.
 
 The cloud app also includes invite emails over SMTP, generic OIDC SSO
-(Google/Microsoft/Okta), an in-browser JSON editor at `/editor`, private guides
-visible only to their creator and admins, audit logs, rate limiting, and hourly
-session/invite cleanup. See
+(Google/Microsoft/Okta), an in-browser JSON/YAML editor at `/editor` (paste
+recorded YAML directly), private guides visible only to their creator and
+admins, audit logs, rate limiting, and hourly session/invite cleanup. See
 [`apps/cloud/README.md`](apps/cloud/README.md) for the environment variables and
 [`docs/handoff.md`](docs/handoff.md) for implementation status and next steps.
 
@@ -386,6 +479,8 @@ automatically, so the host app does not need cloud-specific code.
 
 ```bash
 npx 4lothru init      # interactive setup for config, checks, and nightly scans
+npx 4lothru login     # sign in and save a workspace API key to .env.local
+npx 4lothru init --cloud --api-url https://guides.example.com  # add cloud publishing
 npx 4lothru validate   # validates every YAML guide under guides/releases/
 npx 4lothru validate --strict  # also fails on maintenance warnings
 npx 4lothru build      # converts YAML guides into static JSON under dist/releases/

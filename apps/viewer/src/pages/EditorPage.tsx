@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { GuideSchema } from "@4lothru/guide-schema";
+import { parseGuideJson, parseGuideYaml, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
 import { apiFetch } from "../cloud";
 
 const NEW_GUIDE = {
@@ -49,31 +49,30 @@ export default function EditorPage() {
       .finally(() => setBusy(false));
   }, [release, guideId]);
 
+  function parseEditorText(): Guide | null {
+    const trimmed = text.trim();
+    const result = trimmed.startsWith("{") ? parseGuideJson(text) : parseGuideYaml(text);
+    if (!result.success) {
+      setError(result.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"));
+      return null;
+    }
+    return result.guide;
+  }
+
   async function save() {
     setError("");
     setNotice("");
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      setError("The guide must be valid JSON.");
-      return;
-    }
-
-    const result = GuideSchema.safeParse(parsed);
-    if (!result.success) {
-      setError(result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("\n"));
-      return;
-    }
+    const guide = parseEditorText();
+    if (!guide) return;
 
     setBusy(true);
     try {
       const response = await apiFetch(
-        `/api/guides/${encodeURIComponent(result.data.release)}/${encodeURIComponent(result.data.id)}`,
+        `/api/guides/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ guide: result.data, visibility }),
+          body: JSON.stringify({ guide, visibility }),
         },
       );
       if (!response.ok) {
@@ -81,12 +80,27 @@ export default function EditorPage() {
         throw new Error(body.error ?? `Save failed with ${response.status}.`);
       }
       setNotice("Guide saved.");
-      navigate(`/g/${encodeURIComponent(result.data.release)}/${encodeURIComponent(result.data.id)}`);
+      navigate(`/g/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the guide.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function download() {
+    setError("");
+    setNotice("");
+    const guide = parseEditorText();
+    if (!guide) return;
+
+    const blob = new Blob([stringifyGuideYaml(guide)], { type: "text/yaml" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${guide.id}.yaml`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   async function remove() {
@@ -112,7 +126,8 @@ export default function EditorPage() {
       </Link>
       <h1>{guideId ? "Edit guide" : "New guide"}</h1>
       <p className="hint">
-        Edit the guide JSON, choose who can see it, and save. The server validates the schema before storing it.
+        Paste JSON or YAML, choose who can see it, and save. The server validates the schema before storing it.
+        Recorded YAML from the SDK can be pasted here directly.
       </p>
 
       <label className="editor-label">
@@ -139,6 +154,9 @@ export default function EditorPage() {
       <div className="editor-actions">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
           {busy ? "Saving…" : "Save guide"}
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={download}>
+          Download YAML
         </button>
         {guideId ? (
           <button type="button" className="link-button" disabled={busy} onClick={() => void remove()}>

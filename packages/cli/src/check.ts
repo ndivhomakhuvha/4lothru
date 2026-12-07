@@ -6,10 +6,17 @@ import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
 const DEFAULT_TIMEOUT_MS = 15_000;
 export const CHECK_CONFIG_FILE = "4lothru.config.json";
 
+export interface CloudConfig {
+  apiUrl?: string;
+  application?: string;
+  release?: string;
+}
+
 export interface CheckConfig {
   application?: string;
   baseUrl?: string;
   guideBaseUrl?: string;
+  cloud?: CloudConfig;
 }
 
 export interface CheckOptions {
@@ -60,6 +67,17 @@ export function loadCheckConfig(cwd = process.cwd()): CheckConfig {
     application: typeof value.application === "string" ? value.application : undefined,
     baseUrl: typeof value.baseUrl === "string" ? value.baseUrl : undefined,
     guideBaseUrl: typeof value.guideBaseUrl === "string" ? value.guideBaseUrl : undefined,
+    cloud: parseCloudConfig(value.cloud),
+  };
+}
+
+function parseCloudConfig(value: unknown): CloudConfig | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const cloud = value as Record<string, unknown>;
+  return {
+    apiUrl: typeof cloud.apiUrl === "string" ? cloud.apiUrl : undefined,
+    application: typeof cloud.application === "string" ? cloud.application : undefined,
+    release: typeof cloud.release === "string" ? cloud.release : undefined,
   };
 }
 

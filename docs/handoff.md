@@ -408,9 +408,10 @@ Latest verification before handoff:
 ### High priority
 
 1. **Deployment**
-   - Provision Postgres.
-   - Set `DATABASE_URL`, `GUIDE_TOKEN_SECRET`, `PUBLIC_API_URL`,
-     `VIEWER_ORIGIN`.
+   - Follow `docs/self-hosting.md`.
+   - Provision the team's own Postgres.
+   - Set `NODE_ENV=production`, `DATABASE_URL`, `GUIDE_TOKEN_SECRET`,
+     `PUBLIC_API_URL`, `VIEWER_ORIGIN`.
    - Put the viewer behind a reverse proxy that forwards `/api` to the cloud
      API, or set explicit API URLs.
    - Configure SMTP, OIDC, and Stripe.
@@ -467,8 +468,14 @@ Latest verification before handoff:
 
 ## 11. Important decisions
 
+- **Control plane / data plane split**: the control DB holds users, teams,
+  memberships, keys, billing, audit metadata, and encrypted workspace DB
+  connection strings. Guides, runs, steps, screenshots, and health live in each
+  workspace's own Postgres schema (`_4lothru_<workspace-id>`). Production
+  refuses to start without a control `DATABASE_URL`; workspace data requires a
+  connected workspace DB.
 - **PGlite for local development**, Postgres for production. They share the
-  same SQL schema.
+  same SQL schema; PGlite is development-only.
 - **Generic OIDC**, not a single vendor.
 - **Signed public guide URLs** instead of exposing a public workspace endpoint
   or passing large guide JSON through query strings.
@@ -486,8 +493,10 @@ Latest verification before handoff:
 - `GUIDE_TOKEN_SECRET` must be stable across restarts; otherwise shared guide
   links stop working.
 - `STRIPE_WEBHOOK_SECRET` is required for plan changes to apply.
-- PGlite is single-instance; do not run multiple cloud processes against the
-  same data directory.
+- `DATABASE_URL` is mandatory in production; the server refuses to start without
+  it so customer data never falls back to local disk.
+- PGlite is single-instance and development-only; do not run multiple cloud
+  processes against the same data directory.
 - `.env` is not committed. Recreate it from `.env.example` when moving
   machines.
 - Rotate any SMTP/OIDC/Stripe secret that was shared in chat or logs.
