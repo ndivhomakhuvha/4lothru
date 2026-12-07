@@ -1,5 +1,16 @@
 # 4lothru
 
+## 0.3.0
+
+### Minor Changes
+
+- 53f2f66: Input and select steps now complete when the field holds any value its own constraints accept (`required`, `pattern`, `type`, `min`/`max`, or custom validity) instead of requiring an exact match with the guide's sample `value`. Add `exactValue: true` to a step when a test needs to observe one specific entry. Invalid values still keep the step incomplete, and `autoAdvance` waits for the field's `change` event so typing is not cut short.
+- 53f2f66: Add a guided `4lothru init` setup (also offered by the package postinstall hook in interactive terminals) that writes `4lothru.config.json`, optionally adds a `guides:check` script and `@playwright/test`, and can generate a nightly GitHub Actions health scan. Add `4lothru check` to run every guide against any environment in a real browser, and `4lothru publish` to push resolved guides into a hosted workspace. The SDK can carry a workspace API key (`runApiKey` or `?key=`) and a hosted API URL so run history can be reported to a multi-tenant service. Guides can now carry lifecycle metadata (`status: active | superseded | archived`, plus `supersededBy`) so the catalog and viewer point testers at the replacement guide. `4lothru validate` warns when a step targets only a raw CSS selector, and `--strict` turns those maintenance warnings into failures. The viewer also shows each guide's last run status, pass rate, and last failed step from the run API.
+
+### Patch Changes
+
+- 53f2f66: Fix completed guides being recorded as failed when the final step's screenshot was still being captured. Step events are now sent in order, so the run is marked passed once every step has been recorded.
+
 ## 0.2.1
 
 ### Patch Changes
