@@ -70,7 +70,7 @@ jobs:
         run: |
           pnpm typecheck
           pnpm test
-          pnpm guides:validate
+          pnpm guides:validate:strict
           pnpm build
 
       - name: Publish 4lothru if the version is new

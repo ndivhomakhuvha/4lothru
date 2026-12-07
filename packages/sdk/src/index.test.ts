@@ -43,6 +43,15 @@ describe("resolveGuideRequest", () => {
     expect(result?.url).toBe("https://cdn.example.com/guides/releases/2026.08.26/PAY-1245.json");
   });
 
+  it("uses an explicit hosted guide URL from the query string", () => {
+    setLocation("http://localhost:3001/payments/new?trail=PAY-1245&release=2026.08.26&guide=https%3A%2F%2Fcloud.example.com%2Fapi%2Fpublic%2Fguides%2Ftoken");
+    expect(resolveGuideRequest({})).toEqual({
+      url: "https://cloud.example.com/api/public/guides/token",
+      guideId: "PAY-1245",
+      release: "2026.08.26",
+    });
+  });
+
   it("prefers an explicit guideUrl override", () => {
     setLocation("http://localhost:3001/payments/new");
     const result = resolveGuideRequest({ guideUrl: "/custom/guide.json?trail=X&release=Y" });

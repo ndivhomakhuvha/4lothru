@@ -3,6 +3,7 @@ import { GuideState } from "./state.js";
 import { Overlay } from "./overlay.js";
 import { resolveTarget } from "./target-resolver.js";
 import { waitForElement } from "./dom-watcher.js";
+import { hasAcceptableValue, hasExactValue } from "./step-value.js";
 import { onLocationChange } from "./spa-router.js";
 import { saveCheckpoint, clearCheckpoint, clearActiveGuide } from "./session-storage.js";
 import { RunReporter } from "./run-reporter.js";
@@ -237,37 +238,56 @@ export class TrailEngine implements TrailHandle {
 
     const controller = new AbortController();
     this.cancelStepCompletion = () => controller.abort();
-    const complete = () => {
-      this.currentStepComplete = true;
-      this.overlay.setNextEnabled(true);
-      if (step.autoAdvance) this.next();
-    };
 
     if (step.action === "input" || step.action === "select") {
-      const isExpectedValue = () =>
-        (element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement) &&
-        element.value === step.value;
-      const updateCompletion = () => {
-        if (isExpectedValue()) {
-          complete();
-          return;
-        }
-        this.currentStepComplete = false;
-        this.overlay.setNextEnabled(false);
+      // By default any value the field accepts is enough; `exactValue` opts
+      // into matching the guide's sample for tests that need a fixed entry.
+      const isSatisfied = () =>
+        step.exactValue ? hasExactValue(element, step.value) : hasAcceptableValue(element);
+      const markComplete = () => {
+        this.currentStepComplete = true;
+        this.overlay.setNextEnabled(true);
       };
+      const updateCompletion = () => {
+        if (!isSatisfied()) {
+          this.currentStepComplete = false;
+          this.overlay.setNextEnabled(false);
+          return false;
+        }
+        markComplete();
+        return true;
+      };
+
       element.addEventListener("input", updateCompletion, { signal: controller.signal });
-      element.addEventListener("change", updateCompletion, { signal: controller.signal });
-      const initiallyComplete = isExpectedValue();
-      this.currentStepComplete = initiallyComplete;
+      // Auto-advance on `change` rather than `input`: with flexible validation
+      // the first keystroke can already be valid, which would skip the rest of
+      // the value the tester is still typing.
+      element.addEventListener(
+        "change",
+        () => {
+          if (updateCompletion() && step.autoAdvance) this.next();
+        },
+        { signal: controller.signal },
+      );
+
+      const initiallyComplete = updateCompletion();
       if (initiallyComplete && step.autoAdvance) {
         queueMicrotask(() => {
-          if (!controller.signal.aborted && !this.destroyed) complete();
+          if (!controller.signal.aborted && !this.destroyed) this.next();
         });
       }
       return initiallyComplete;
     }
 
-    element.addEventListener("click", complete, { once: true, signal: controller.signal });
+    element.addEventListener(
+      "click",
+      () => {
+        this.currentStepComplete = true;
+        this.overlay.setNextEnabled(true);
+        if (step.autoAdvance) this.next();
+      },
+      { once: true, signal: controller.signal },
+    );
     return false;
   }
 

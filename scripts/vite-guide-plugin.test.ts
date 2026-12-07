@@ -95,6 +95,7 @@ describe("guideDevServerPlugin", () => {
         release: RELEASE,
         stepCount: 1,
         startUrl: "http://localhost:3001/",
+        status: "active",
       },
       {
         id: "YAML-GUIDE",
@@ -103,6 +104,7 @@ describe("guideDevServerPlugin", () => {
         release: RELEASE,
         stepCount: 1,
         startUrl: "http://localhost:3001/",
+        status: "active",
       },
       {
         id: "YML-GUIDE",
@@ -111,6 +113,7 @@ describe("guideDevServerPlugin", () => {
         release: RELEASE,
         stepCount: 1,
         startUrl: "http://localhost:3001/",
+        status: "active",
       },
     ]);
   });

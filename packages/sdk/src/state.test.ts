@@ -9,6 +9,7 @@ function makeGuide(stepCount: number): Guide {
     title: "Test",
     application: "demo",
     release: "2026.08.26",
+    status: "active",
     start: { url: "http://localhost:3001" },
     steps: Array.from({ length: stepCount }, (_, i) => ({
       id: `step-${i}`,
@@ -87,6 +88,7 @@ function makeFormGuide(): Guide {
     title: "Create a farm",
     application: "demo",
     release: "2026.08.26",
+    status: "active",
     start: { url: "http://localhost:3001/farm" },
     steps: [
       { id: "open", action: "click", target: { role: "button", name: "Add Farm" }, instruction: "Open" },

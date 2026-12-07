@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
+import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function HomePage() {
   const [guides, setGuides] = useState<GuideSummary[]>([]);
+  const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
   const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
@@ -16,6 +18,7 @@ export default function HomePage() {
         setState("ready");
       })
       .catch(() => setState("error"));
+    void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
   }, []);
 
   function toggleRecording(enabled: boolean) {
@@ -59,15 +62,23 @@ export default function HomePage() {
       ) : null}
       {state === "ready" && releases.length === 0 ? <p className="hint">No releases are available.</p> : null}
       <div className="guide-list">
-        {releases.map(([release, releaseGuides]) => (
-          <Link className="guide-list-item" to={`/releases/${release}`} key={release}>
-            <div>
-              <h2>{release}</h2>
-              <p>{releaseGuides.length} guides · {new Set(releaseGuides.map((guide) => guide.application)).size} applications</p>
-            </div>
-            <span>View guides →</span>
-          </Link>
-        ))}
+        {releases.map(([release, releaseGuides]) => {
+          const failing = releaseGuides.filter(
+            (guide) => health.get(healthKey(guide.release, guide.id))?.lastStatus === "failed",
+          ).length;
+          return (
+            <Link className="guide-list-item" to={`/releases/${release}`} key={release}>
+              <div>
+                <h2>{release}</h2>
+                <p>
+                  {releaseGuides.length} guides · {new Set(releaseGuides.map((guide) => guide.application)).size} applications
+                  {failing > 0 ? ` · ${failing} failing` : ""}
+                </p>
+              </div>
+              <span>View guides →</span>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

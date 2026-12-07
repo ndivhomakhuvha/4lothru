@@ -20,7 +20,7 @@ export default [
     target: "node18",
     bundle: true,
     noExternal: ["@4lothru/guide-schema"],
-    external: ["commander", "yaml", "zod"],
+    external: ["commander", "yaml", "zod", "@playwright/test", "playwright"],
     dts: false,
     sourcemap: false,
     clean: false,

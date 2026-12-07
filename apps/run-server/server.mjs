@@ -142,6 +142,56 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === "GET" && url.pathname === "/api/guides/health") {
+      const rows = database
+        .prepare(
+          "SELECT release, guide_id AS guideId, status, started_at AS startedAt FROM runs ORDER BY started_at DESC",
+        )
+        .all();
+      const health = new Map();
+
+      for (const row of rows) {
+        const key = `${row.release}:${row.guideId}`;
+        let entry = health.get(key);
+        if (!entry) {
+          entry = {
+            release: row.release,
+            guideId: row.guideId,
+            totalRuns: 0,
+            passedRuns: 0,
+            failedRuns: 0,
+            lastStatus: row.status,
+            lastRunAt: row.startedAt,
+            lastFailedStep: null,
+          };
+          health.set(key, entry);
+        }
+        entry.totalRuns += 1;
+        if (row.status === "passed") entry.passedRuns += 1;
+        else if (row.status === "failed") entry.failedRuns += 1;
+      }
+
+      const failedSteps = database
+        .prepare(
+          `SELECT r.release AS release, r.guide_id AS guideId, s.step_id AS stepId, s.detail AS detail
+           FROM run_steps s
+           JOIN runs r ON r.id = s.run_id
+           WHERE s.status = 'failed'
+           ORDER BY s.created_at DESC`,
+        )
+        .all();
+
+      for (const step of failedSteps) {
+        const entry = health.get(`${step.release}:${step.guideId}`);
+        if (entry && !entry.lastFailedStep) {
+          entry.lastFailedStep = { stepId: step.stepId, detail: step.detail };
+        }
+      }
+
+      json(response, 200, [...health.values()]);
+      return;
+    }
+
     const guideRunsMatch = url.pathname.match(/^\/api\/guides\/([^/]+)\/([^/]+)\/runs$/);
     if (request.method === "GET" && guideRunsMatch) {
       const rows = database

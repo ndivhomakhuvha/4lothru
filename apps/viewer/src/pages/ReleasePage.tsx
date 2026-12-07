@@ -2,11 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
+import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
+import { CLOUD_MODE } from "../cloud";
+import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function ReleasePage() {
   const { release } = useParams<{ release: string }>();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
+  const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
   const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
@@ -17,6 +21,7 @@ export default function ReleasePage() {
         setState("ready");
       })
       .catch(() => setState("error"));
+    void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
   }, []);
 
   const releaseGuides = useMemo(
@@ -44,6 +49,9 @@ export default function ReleasePage() {
       <header className="catalog-header">
         <div>
           <Link className="back-link" to="/">← All releases</Link>
+          {CLOUD_MODE ? (
+            <Link className="back-link" to="/editor">+ New guide</Link>
+          ) : null}
           <p className="eyebrow">Release</p>
           <h1>{release}</h1>
           <p className="hint">Select a guide to open the application and start testing.</p>
@@ -64,7 +72,11 @@ export default function ReleasePage() {
           <Link className="guide-list-item" to={`/g/${guide.release}/${guide.id}`} key={guide.id}>
             <div>
               <h2>{guide.title}</h2>
-              <p>{guide.id} · {guide.application}</p>
+              <p className="guide-meta">
+                <span>{guide.id} · {guide.application}</span>
+                <GuideStatusBadge status={guide.status} />
+                <GuideHealthBadge health={health.get(healthKey(guide.release, guide.id))} />
+              </p>
             </div>
             <span>{guide.stepCount} steps →</span>
           </Link>

@@ -7,6 +7,7 @@ export interface RunReporterOptions {
   release: string;
   totalSteps: number;
   recordingEnabled: boolean;
+  apiKey?: string;
 }
 
 export class RunReporter {
@@ -57,7 +58,7 @@ export class RunReporter {
     try {
       const response = await fetch(`${this.options.apiUrl}/runs`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: this.headers(),
         body: JSON.stringify({
           guideId: this.options.guideId,
           release: this.options.release,
@@ -75,6 +76,12 @@ export class RunReporter {
     }
   }
 
+  private headers(): Record<string, string> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.options.apiKey) headers["x-4lothru-key"] = this.options.apiKey;
+    return headers;
+  }
+
   private enqueue(operation: () => Promise<unknown>): Promise<void> {
     const next = this.pending.then(operation);
     // Keep the queue usable after a failed event, and resolve callers only after
@@ -89,7 +96,7 @@ export class RunReporter {
     try {
       await fetch(`${this.options.apiUrl}/runs/${encodeURIComponent(runId)}/events`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: this.headers(),
         body: JSON.stringify(event),
       });
       return runId;

@@ -61,6 +61,7 @@ describe("runBuild", () => {
         release: RELEASE,
         stepCount: 1,
         startUrl: "http://localhost:3001/",
+        status: "active",
       },
     ]);
   });

@@ -13,11 +13,11 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": "http://localhost:8787",
+      "/api": process.env.CLOUD_API_URL ?? "http://localhost:8787",
     },
-    cors: {
-      origin: "http://localhost:4200",
-    },
+    // The cloud API owns CORS for /api, including run ingestion from the app
+    // under test. Do not let Vite add a second, conflicting CORS header.
+    cors: false,
   },
   preview: { port: 5173 },
 });

@@ -39,11 +39,44 @@ export interface ValidationResult {
   file: string;
   success: boolean;
   issues?: GuideValidationIssue[];
+  warnings?: GuideWarning[];
+}
+
+export interface GuideWarning {
+  path: string;
+  message: string;
 }
 
 export type ResolvedGuideResult =
-  | { source: DiscoveredGuide; success: true; guide: Guide }
+  | { source: DiscoveredGuide; success: true; guide: Guide; warnings: GuideWarning[] }
   | { source: DiscoveredGuide; success: false; issues: GuideValidationIssue[] };
+
+/**
+ * Maintenance warnings are not schema errors. They highlight guides likely to
+ * break when the application's markup or CSS changes.
+ */
+export function collectGuideWarnings(guide: Guide): GuideWarning[] {
+  const warnings: GuideWarning[] = [];
+
+  guide.steps.forEach((step, index) => {
+    if (!("target" in step) || !step.target) return;
+    const target = step.target;
+    const hasSemanticTarget = Boolean(
+      target.testId || (target.role && target.name) || target.label || target.text,
+    );
+
+    if (!hasSemanticTarget) {
+      warnings.push({
+        path: `steps[${index}].target`,
+        message:
+          `Step "${step.id}" targets only a CSS selector. Prefer testId, role+name, label, or text ` +
+          "so CSS and markup changes do not break the guide.",
+      });
+    }
+  });
+
+  return warnings;
+}
 
 /** Parses and resolves all guides per release, so extensions can only reference local bases. */
 export function resolveDiscoveredGuides(guidesRoot = GUIDES_ROOT): ResolvedGuideResult[] {
@@ -97,7 +130,12 @@ export function resolveDiscoveredGuides(guidesRoot = GUIDES_ROOT): ResolvedGuide
         const resolved = resolveGuide(result.guide, guidesById);
         results.push(
           resolved.success
-            ? { source, success: true, guide: resolved.guide }
+            ? {
+                source,
+                success: true,
+                guide: resolved.guide,
+                warnings: collectGuideWarnings(resolved.guide),
+              }
             : { source, success: false, issues: resolved.issues },
         );
       }
@@ -109,12 +147,14 @@ export function resolveDiscoveredGuides(guidesRoot = GUIDES_ROOT): ResolvedGuide
 export function validateGuides(): { results: ValidationResult[] } {
   const results = resolveDiscoveredGuides().map((result): ValidationResult => {
     const file = `${result.source.release}/${result.source.file}`;
-    return result.success ? { file, success: true } : { file, success: false, issues: result.issues };
+    return result.success
+      ? { file, success: true, warnings: result.warnings }
+      : { file, success: false, issues: result.issues };
   });
   return { results };
 }
 
-export function runValidate(): void {
+export function runValidate(options: { strict?: boolean } = {}): void {
   const { results } = validateGuides();
 
   if (results.length === 0) {
@@ -123,10 +163,13 @@ export function runValidate(): void {
   }
 
   const failures = results.filter((r) => !r.success);
+  const warned = results.filter((r) => r.success && (r.warnings?.length ?? 0) > 0);
 
   for (const result of results) {
-    if (result.success) {
-      console.log(`✓ ${result.file}`);
+    if (!result.success) continue;
+    console.log(`✓ ${result.file}`);
+    for (const warning of result.warnings ?? []) {
+      console.log(`  ⚠ ${warning.path}: ${warning.message}`);
     }
   }
 
@@ -146,6 +189,13 @@ export function runValidate(): void {
     return;
   }
 
+  if (options.strict && warned.length > 0) {
+    console.log("");
+    console.error(`${warned.length} guide(s) have maintenance warnings (strict mode).`);
+    process.exitCode = 1;
+    return;
+  }
+
   console.log("");
-  console.log(`${results.length} guides valid.`);
+  console.log(`${results.length} guides valid${warned.length > 0 ? ` (${warned.length} with warnings)` : ""}.`);
 }

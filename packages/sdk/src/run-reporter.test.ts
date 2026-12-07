@@ -17,12 +17,15 @@ function deferred<T>() {
 
 describe("RunReporter", () => {
   const events: Array<Record<string, unknown>> = [];
+  const headers: Array<Record<string, string>> = [];
 
   beforeEach(() => {
     events.length = 0;
+    headers.length = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        headers.push((init?.headers ?? {}) as Record<string, string>);
         const url = String(input);
         if (url === "http://api.test/runs") {
           return {
@@ -63,5 +66,21 @@ describe("RunReporter", () => {
 
     expect(events.map((event) => event.type)).toEqual(["step-passed", "completed"]);
     expect(events[0]).toMatchObject({ screenshot: "data:image/jpeg;base64,abc" });
+  });
+
+  it("sends the workspace API key on run creation and events", async () => {
+    const reporter = new RunReporter({
+      apiUrl: "http://api.test",
+      guideId: "create-farm",
+      release: "2026.06.12",
+      totalSteps: 1,
+      recordingEnabled: false,
+      apiKey: "4l_test",
+    });
+
+    await reporter.completed();
+
+    expect(headers).toHaveLength(2);
+    for (const header of headers) expect(header["x-4lothru-key"]).toBe("4l_test");
   });
 });

@@ -25,6 +25,8 @@ export interface TrailInitOptions {
   guideBaseUrl?: string;
   /** API base URL used for run history. Defaults to "/api". */
   runApiUrl?: string;
+  /** Workspace API key used when the run history API requires auth. */
+  runApiKey?: string;
   /** Viewer URL used to open the completed run detail page after exiting. */
   runViewerUrl?: string;
   /**
@@ -55,6 +57,10 @@ export function resolveGuideRequest(options: TrailInitOptions): ResolvedGuideReq
   const params = new URLSearchParams(window.location.search);
   const guideId = params.get("trail");
   const release = params.get("release");
+  const hostedGuideUrl = params.get("guide");
+  if (hostedGuideUrl) {
+    return { url: hostedGuideUrl, guideId: guideId ?? "unknown", release: release ?? "unknown" };
+  }
   if (guideId && release) return { url: `${base}/releases/${release}/${guideId}.json`, guideId, release };
 
   if (options.resume === false) return null;
@@ -124,13 +130,21 @@ async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null>
   // step expects, so prefer the nearest earlier step that is still on screen.
   const startIndex = checkpoint ? resolveResumeIndex(result.guide, checkpointIndex ?? 0) : 0;
   const params = new URLSearchParams(window.location.search);
-  const { apiUrl, viewerUrl } = resolveRunTargets({ ...options, hostname: window.location.hostname });
+  const runApiUrl = options.runApiUrl ?? params.get("api") ?? undefined;
+  const runViewerUrl = options.runViewerUrl ?? params.get("viewer") ?? undefined;
+  const { apiUrl, viewerUrl } = resolveRunTargets({
+    ...options,
+    runApiUrl,
+    runViewerUrl,
+    hostname: window.location.hostname,
+  });
   const reporter = new RunReporter({
     apiUrl,
     guideId: result.guide.id,
     release: request.release,
     totalSteps: result.guide.steps.length,
     recordingEnabled: params.get("recording") === "1",
+    apiKey: options.runApiKey ?? params.get("key") ?? undefined,
   });
 
   return new TrailEngine({

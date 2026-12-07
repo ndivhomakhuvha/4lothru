@@ -107,6 +107,8 @@ apps/
   viewer/            React + Vite viewer (tester-facing guide page)
   demo-app/           React demo banking app with the SDK installed
   angular-fixture/    Minimal Angular app proving SDK framework independence
+  run-server/         Local run-history API (SQLite)
+  cloud/              Multi-tenant hosted API (accounts, workspaces, billing)
 packages/
   4lothru/             4lothru — unified SDK + CLI package
   sdk/                @4lothru/sdk — browser-side guide runtime
@@ -175,6 +177,29 @@ output is named by YAML `id`, so the source filename does not have to match the
 id (but keeping them aligned is less confusing).
 
 Supported actions: `click`, `input`, `select`, `verify`, `navigate`, `wait`. Set `autoAdvance: true` on an `input`, `select`, or `click` step to continue as soon as its required value or action is completed. Guides are declarative — the SDK never executes guide content as code.
+
+An `input` or `select` step is complete once the field holds a value its own constraints accept (`required`, `pattern`, `type`, `min`/`max`, or custom validity). The step's `value` is a suggested entry used in the instruction, not a hard requirement, so a tester can enter anything the field allows:
+
+```yaml
+- id: farm-name
+  target: { label: "Farm Name" }
+  action: input
+  value: "MyFarm" # suggestion shown to the tester
+  instruction: "Enter a name for the farm."
+```
+
+If a test must observe one exact entry, add `exactValue: true`. The value still has to pass the field's own validation:
+
+```yaml
+- id: amount
+  target: { label: "Amount" }
+  action: input
+  value: "1000"
+  exactValue: true
+  instruction: "Enter 1000 into the amount field."
+```
+
+With `autoAdvance`, input and select steps continue after the field's `change` event (leaving a text field, or picking a select option), so a valid first keystroke does not skip the rest of a value being typed.
 
 ## Reusable scenarios
 
@@ -248,6 +273,29 @@ Trail.init();
 
 That's it. `init()` is a no-op unless the page was opened with `?trail=<id>&release=<release>` (or you pass `guideUrl` explicitly), so it has negligible overhead when no guide is active. The SDK has no dependency on React, Angular, Vue, or Svelte — it works against the raw DOM.
 
+## Set up checks and nightly scans
+
+When the package is installed in an interactive terminal, its postinstall hook
+offers a short setup. Package managers that block dependency build scripts will
+skip it; you can always run the wizard explicitly:
+
+```bash
+npx 4lothru init
+```
+
+The wizard asks for the application name, the environment to check, and whether
+you want:
+
+- a `guides:check` package script,
+- `@playwright/test` for browser checks,
+- a nightly `.github/workflows/guide-health.yml` scan,
+- GitHub issues when the nightly scan fails.
+
+It writes `4lothru.config.json`, which `4lothru check` reads by default. In CI,
+set `GUIDE_TARGET_BASE_URL` (and optionally `GUIDE_APPLICATION` and
+`GUIDE_BASE_URL`) to point the same workflow at a preview or staging URL
+without editing the config.
+
 ## Target elements
 
 The SDK resolves a step's target against the live DOM, without requiring you to sprinkle `data-guide-*` attributes across your components. Strategies are tried in priority order until one matches:
@@ -261,6 +309,8 @@ The SDK resolves a step's target against the live DOM, without requiring you to 
 | `selector` | `target: { selector: "#submit-payment" }` | Raw CSS selector, last resort |
 
 A single target can combine strategies as fallbacks (e.g. `testId` + `selector`); the resolver tries them in the order above. If nothing matches within 10 seconds, the SDK shows a **Target Not Found** error with diagnostics instead of silently skipping the step.
+
+`4lothru validate` warns about targets that rely only on a raw CSS `selector`, because those break when classes or markup change. Use `--strict` in CI to make those warnings fail the build.
 
 ## Releases
 
@@ -282,11 +332,65 @@ The SDK is pure TypeScript with zero framework dependencies. It works identicall
 
 SPA route changes (React Router, Vue Router, Angular Router, or anything else) are detected generically by wrapping `history.pushState`/`replaceState` and listening for `popstate` — no framework-specific router integration is required.
 
+## Hosted cloud mode
+
+`apps/cloud` is the multi-tenant product layer for teams that need shared
+history and scheduled checks, while the SDK, CLI, and local viewer remain free
+and self-hostable.
+
+```bash
+pnpm cloud:dev
+```
+
+This starts the cloud API on `http://localhost:8788`, the viewer in cloud mode
+on `http://localhost:5173`, and the demo application on `http://localhost:3001`.
+Create a workspace, sign in, and open
+**Billing** to see plan limits and usage.
+
+- **Free** — 1 member, 3 hosted guides, 7-day run history, local checks.
+- **Team** — 25 members, 100 hosted guides, 90-day history, scheduled checks and integrations.
+- **Enterprise** — unlimited members and guides, 365-day history, SSO and self-hosting.
+
+Local development uses an embedded Postgres (PGlite) under `.data/cloud`. Set
+`DATABASE_URL` for a real Postgres instance. Copy `apps/cloud/.env.example` to
+`apps/cloud/.env` for SMTP, OIDC, and Stripe settings; `.env` is gitignored.
+Stripe checkout and the customer portal activate when `STRIPE_SECRET_KEY`,
+`STRIPE_PRICE_TEAM`, and `STRIPE_WEBHOOK_SECRET` are configured. See
+[`apps/cloud/README.md`](apps/cloud/README.md) for the API surface and setup.
+
+Publish guides into a workspace with the CLI:
+
+```bash
+GUIDE_CLOUD_API_URL=http://localhost:8788 GUIDE_CLOUD_API_KEY=4l_... \
+pnpm guides:publish --application demo-bank --release 2026.08.26
+```
+
+The hosted viewer switches its catalog and guide loading to the workspace API.
+`Start Test` creates a short-lived signed guide URL so the application under
+test can fetch the guide without a workspace session.
+
+The cloud app also includes invite emails over SMTP, generic OIDC SSO
+(Google/Microsoft/Okta), an in-browser JSON editor at `/editor`, private guides
+visible only to their creator and admins, audit logs, rate limiting, and hourly
+session/invite cleanup. See
+[`apps/cloud/README.md`](apps/cloud/README.md) for the environment variables and
+[`docs/handoff.md`](docs/handoff.md) for implementation status and next steps.
+
+Run ingestion uses a workspace API key (`x-4lothru-key`) so the SDK can report
+from the application under test; management endpoints use an HTTP-only session
+cookie and are scoped by workspace. In cloud mode the viewer passes `api`,
+`key`, and `viewer` query params to the application; `Trail.init()` reads them
+automatically, so the host app does not need cloud-specific code.
+
 ## CLI
 
 ```bash
+npx 4lothru init      # interactive setup for config, checks, and nightly scans
 npx 4lothru validate   # validates every YAML guide under guides/releases/
+npx 4lothru validate --strict  # also fails on maintenance warnings
 npx 4lothru build      # converts YAML guides into static JSON under dist/releases/
+npx 4lothru check --base-url https://staging.example.com  # run every guide in a browser
+npx 4lothru publish --api-url https://guides.example.com --api-key 4l_...  # push to a cloud workspace
 npx 4lothru preview    # starts a local viewer server for manual testing
 ```
 
@@ -320,12 +424,56 @@ Target is required.
 ```bash
 pnpm test        # Vitest unit tests (schema, target resolution, DOM watcher, ...)
 pnpm test:e2e    # Playwright flows plus every guide on configured local apps
+pnpm guides:check --base-url https://staging.example.com --application demo-bank
 ```
 
 The compatibility runner executes every cataloged guide whose `start.url`
-origin is configured in `playwright.config.ts`. Unconfigured external
-applications are reported as skipped; add their app server to that config
-before treating them as CI-covered.
+origin is configured. Configure it with `GUIDE_TARGET_ORIGINS` (comma-separated
+origins; defaults to the local demo apps) and optional `GUIDE_APPLICATION`,
+`GUIDE_RELEASE`, and `GUIDE_ID` filters. Unconfigured external applications are
+reported as skipped; add their app server to that config before treating them as
+CI-covered.
+
+`guides:check` runs the same guide flow against any environment. It reads the
+catalog from `--guide-base-url` (default: `<base-url>/guides`), rewrites each
+guide's start URL onto the target origin, drives every step in Chromium, and
+exits non-zero on a missing target, failed navigation, or rejected input. Use
+`--json` for a machine-readable report; `--timeout`, `--headed`, and the
+`GUIDE_*` environment variables are also supported.
+
+## Keeping guides healthy
+
+Treat a guide as a test of the UI contract, not as documentation. The contract
+breaks when a route changes, an element is renamed or deleted, a label changes,
+or a value is no longer accepted. Four layers keep that visible:
+
+1. **Stable targets.** Prefer `testId`, `role` + `name`, `label`, or `text`.
+   `pnpm guides:validate` warns when a step only has a raw CSS `selector`;
+   `pnpm guides:validate --strict` makes those warnings fail CI.
+2. **PR checks.** Keep guides in the application repository and run
+   `pnpm guides:check --base-url <preview-url>` on every pull request. A UI
+   change that breaks a guide fails the same PR that changed the UI.
+3. **Scheduled drift checks.** `.github/workflows/guide-health.yml` runs nightly.
+   Set the `GUIDE_TARGET_BASE_URL` repository variable to your staging URL, plus
+   optional `GUIDE_APPLICATION` and `GUIDE_BASE_URL` variables. Without it the
+   workflow runs the local Playwright suite. Failures open or update a GitHub
+   issue; a later successful run closes it.
+4. **Run history.** The viewer shows each guide's last run status, pass rate, and
+   last failed step from the run API.
+
+When the application genuinely moves on, create the replacement guide and mark
+the old one:
+
+```yaml
+status: superseded
+supersededBy:
+  release: 2026.09.01
+  id: PAY-1245
+```
+
+`status` is `active` (the default), `superseded`, or `archived`. The catalog and
+viewer show the lifecycle badge, and a superseded guide links to its replacement
+instead of leaving testers on a dead URL.
 
 ## Browser recording (local-first)
 
@@ -365,12 +513,15 @@ the private workspace root are not versioned or published. See
 [the release guide](docs/releases.md) for the required pull-request and
 publishing process.
 
-## What's intentionally not built (MVP scope)
+## What's intentionally not built (local MVP)
 
-Per the product spec, the following are out of scope for this MVP but the
-schema/architecture doesn't prevent adding them later: AI-generated guides,
-Jira/Azure DevOps/GitHub integrations, test result storage, screenshots,
-analytics, authentication, and cloud hosting.
+The local-first SDK and viewer intentionally omit accounts, cloud hosting, and
+billing. The optional `apps/cloud` app adds multi-tenant accounts, workspaces,
+hosted run history, and Stripe subscriptions for teams that need them.
+
+Still out of scope for the core package: AI-generated guides, native
+Jira/Azure DevOps integrations, analytics, and authentication in the local
+viewer. The schema and architecture do not prevent adding them later.
 
 Browser recording is intentionally included as a local-first MVP capability.
 It only exports YAML in the browser; it does not persist recordings to a

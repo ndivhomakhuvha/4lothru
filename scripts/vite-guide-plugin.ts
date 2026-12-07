@@ -3,30 +3,14 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseAuthorGuideYaml, resolveGuide, type AuthorGuide } from "@4lothru/guide-schema";
+import { parseAuthorGuideYaml, resolveGuide, type AuthorGuide, type GuideCatalogEntry } from "@4lothru/guide-schema";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GUIDES_ROOT = path.resolve(here, "../guides/releases");
 
-async function loadCatalog(guidesRoot: string): Promise<
-  Array<{
-    id: string;
-    title: string;
-    application: string;
-    release: string;
-    stepCount: number;
-    startUrl: string;
-  }>
-> {
+async function loadCatalog(guidesRoot: string): Promise<GuideCatalogEntry[]> {
   if (!existsSync(guidesRoot)) return [];
-  const entries: Array<{
-    id: string;
-    title: string;
-    application: string;
-    release: string;
-    stepCount: number;
-    startUrl: string;
-  }> = [];
+  const entries: GuideCatalogEntry[] = [];
 
   for (const release of (await readdir(guidesRoot, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
@@ -52,6 +36,8 @@ async function loadCatalog(guidesRoot: string): Promise<
         release,
         stepCount: resolved.guide.steps.length,
         startUrl: resolved.guide.start.url,
+        status: resolved.guide.status,
+        ...(resolved.guide.supersededBy ? { supersededBy: resolved.guide.supersededBy } : {}),
       });
     }
   }
