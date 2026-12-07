@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { apiFetch } from "../cloud";
 
 type Run = {
   id: string;
@@ -20,7 +21,7 @@ export default function RunsPage() {
 
   async function loadRuns() {
     try {
-      const response = await fetch(`/api/guides/${release}/${guideId}/runs`);
+      const response = await apiFetch(`/api/guides/${release}/${guideId}/runs`);
       setRuns(await response.json());
     } catch {
       setRuns([]);
@@ -29,7 +30,7 @@ export default function RunsPage() {
 
   async function deleteRun(runId: string) {
     if (!window.confirm("Delete this test run and its screenshots?")) return;
-    await fetch(`/api/runs/${runId}`, { method: "DELETE" });
+    await apiFetch(`/api/runs/${runId}`, { method: "DELETE" });
     await loadRuns();
   }
 

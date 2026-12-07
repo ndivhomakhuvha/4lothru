@@ -7,6 +7,7 @@ export interface RunReporterOptions {
   release: string;
   totalSteps: number;
   recordingEnabled: boolean;
+  apiKey?: string;
 }
 
 export class RunReporter {
@@ -20,24 +21,29 @@ export class RunReporter {
   }
 
   stepStarted(step: GuideStep, stepIndex: number): void {
-    void this.send({ type: "step-started", stepId: step.id, stepIndex });
+    void this.enqueue(() => this.post({ type: "step-started", stepId: step.id, stepIndex }));
   }
 
-  async stepPassed(step: GuideStep, stepIndex: number): Promise<void> {
-    const screenshot = this.options.recordingEnabled ? await this.captureScreenshot() : undefined;
-    void this.send({ type: "step-passed", stepId: step.id, stepIndex, screenshot });
+  stepPassed(step: GuideStep, stepIndex: number): Promise<void> {
+    // Capture the screenshot inside the queue so `completed` cannot overtake the
+    // final step-passed event. Otherwise the server sees "completed" first and
+    // marks the run failed because the last step has not been recorded yet.
+    return this.enqueue(async () => {
+      const screenshot = this.options.recordingEnabled ? await this.captureScreenshot() : undefined;
+      await this.post({ type: "step-passed", stepId: step.id, stepIndex, screenshot });
+    });
   }
 
   stepFailed(step: GuideStep, stepIndex: number, detail: string): void {
-    void this.send({ type: "step-failed", stepId: step.id, stepIndex, detail });
+    void this.enqueue(() => this.post({ type: "step-failed", stepId: step.id, stepIndex, detail }));
   }
 
   completed(): Promise<string | null> {
-    return this.send({ type: "completed" });
+    return this.enqueue(() => this.post({ type: "completed" })).then(() => this.ready);
   }
 
   exited(): Promise<string | null> {
-    return this.send({ type: "exited" });
+    return this.enqueue(() => this.post({ type: "exited" })).then(() => this.ready);
   }
 
   getRunId(): Promise<string | null> {
@@ -52,7 +58,7 @@ export class RunReporter {
     try {
       const response = await fetch(`${this.options.apiUrl}/runs`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: this.headers(),
         body: JSON.stringify({
           guideId: this.options.guideId,
           release: this.options.release,
@@ -70,24 +76,34 @@ export class RunReporter {
     }
   }
 
-  private async send(event: Record<string, unknown>): Promise<string | null> {
-    const operation = this.pending.then(async () => {
-      const runId = await this.ready;
-      if (!runId) return null;
-      try {
-        await fetch(`${this.options.apiUrl}/runs/${encodeURIComponent(runId)}/events`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(event),
-        });
-        return runId;
-      } catch (error) {
-        console.warn("4lothru run event could not be saved.", error);
-        return runId;
-      }
-    });
-    this.pending = operation.catch(() => undefined);
-    return operation;
+  private headers(): Record<string, string> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.options.apiKey) headers["x-4lothru-key"] = this.options.apiKey;
+    return headers;
+  }
+
+  private enqueue(operation: () => Promise<unknown>): Promise<void> {
+    const next = this.pending.then(operation);
+    // Keep the queue usable after a failed event, and resolve callers only after
+    // their own operation has run.
+    this.pending = next.catch(() => undefined);
+    return this.pending.then(() => undefined);
+  }
+
+  private async post(event: Record<string, unknown>): Promise<string | null> {
+    const runId = await this.ready;
+    if (!runId) return null;
+    try {
+      await fetch(`${this.options.apiUrl}/runs/${encodeURIComponent(runId)}/events`, {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify(event),
+      });
+      return runId;
+    } catch (error) {
+      console.warn("4lothru run event could not be saved.", error);
+      return runId;
+    }
   }
 
   private async captureScreenshot(): Promise<string | undefined> {

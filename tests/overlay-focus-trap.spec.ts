@@ -125,6 +125,7 @@ test.describe("Overlay keyboard focus trap", () => {
     await page.goto(AMOUNT_GUIDE_URL);
 
     await page.locator("#amount").fill("1000");
+    await page.locator("#amount").blur();
     await expect(page.getByRole("heading", { name: "Target Not Found" })).toBeVisible();
 
     const dashboardLink = page.getByRole("link", { name: "Dashboard" });

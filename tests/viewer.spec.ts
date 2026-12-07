@@ -46,6 +46,60 @@ test.describe("Viewer", () => {
     await page.waitForURL(/localhost:3001\/payments\/new\?.*recording=1/);
   });
 
+  test("shows guide health on the release page", async ({ page }) => {
+    await page.route("**/api/guides/health", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            release: "2026.08.26",
+            guideId: "PAY-1245",
+            totalRuns: 3,
+            passedRuns: 2,
+            failedRuns: 1,
+            lastStatus: "failed",
+            lastRunAt: "2026-09-01T00:00:00.000Z",
+            lastFailedStep: { stepId: "submit", detail: "Target not found." },
+          },
+        ]),
+      }),
+    );
+    await page.goto("http://localhost:5173/releases/2026.08.26");
+
+    const guide = page.locator('a[href="/g/2026.08.26/PAY-1245"]');
+    await expect(guide.getByText("Failed")).toBeVisible();
+    await expect(guide.getByTitle(/2\/3 runs passed/)).toBeVisible();
+  });
+
+  test("shows lifecycle status and links a superseded guide to its replacement", async ({ page }) => {
+    await page.route("**/guides/releases/2026.08.26/PAY-1245.json", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "PAY-1245",
+          title: "Create a Payment",
+          application: "demo-bank",
+          release: "2026.08.26",
+          status: "superseded",
+          supersededBy: { release: "2026.09.01", id: "PAY-1245" },
+          start: { url: "http://localhost:3001/payments/new" },
+          steps: [
+            {
+              id: "verify",
+              action: "verify",
+              target: { text: "Ready" },
+              instruction: "Verify readiness.",
+            },
+          ],
+        }),
+      }),
+    );
+    await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
+
+    await expect(page.getByText("superseded", { exact: true })).toBeVisible();
+    await expect(page.locator('a[href="/g/2026.09.01/PAY-1245"]')).toBeVisible();
+  });
+
   test("shows a clear error for a guide that doesn't exist (spec #26)", async ({ page }) => {
     await page.goto("http://localhost:5173/g/2026.08.26/DOES-NOT-EXIST");
     await expect(page.getByRole("heading", { name: "4lothru Guide Not Found" })).toBeVisible();

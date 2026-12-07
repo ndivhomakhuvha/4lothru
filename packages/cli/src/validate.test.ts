@@ -139,4 +139,48 @@ steps:
       expect(result.guide.steps[1]).not.toHaveProperty("before");
     }
   });
+
+  it("warns about selector-only targets without failing validation", () => {
+    const { guidesRoot, releaseRoot } = createFixture();
+    writeFileSync(
+      path.join(releaseRoot, "selector-only.yaml"),
+      guideYaml(
+        "SELECTOR-ONLY",
+        `
+steps:
+  - id: click-submit
+    action: click
+    target:
+      selector: "#submit"
+    instruction: Click submit.
+`,
+      ),
+    );
+
+    const result = resolveDiscoveredGuides(guidesRoot).find(
+      (entry) => entry.success && entry.guide.id === "SELECTOR-ONLY",
+    );
+
+    expect(result?.success).toBe(true);
+    if (result?.success) {
+      expect(result.warnings).toEqual([
+        {
+          path: "steps[0].target",
+          message: expect.stringContaining("targets only a CSS selector"),
+        },
+      ]);
+    }
+  });
+
+  it("does not warn about semantic targets", () => {
+    const { guidesRoot, releaseRoot } = createFixture();
+    writeFileSync(path.join(releaseRoot, "semantic.yaml"), guideYaml("SEMANTIC"));
+
+    const result = resolveDiscoveredGuides(guidesRoot).find(
+      (entry) => entry.success && entry.guide.id === "SEMANTIC",
+    );
+
+    expect(result?.success).toBe(true);
+    if (result?.success) expect(result.warnings).toEqual([]);
+  });
 });

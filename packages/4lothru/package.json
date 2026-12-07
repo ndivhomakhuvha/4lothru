@@ -41,11 +41,20 @@
   ],
   "scripts": {
     "build": "pnpm --filter @4lothru/sdk exec tsup --config ../4lothru/tsup.config.ts",
-    "dev": "pnpm --filter @4lothru/sdk exec tsup --watch --config ../4lothru/tsup.config.ts"
+    "dev": "pnpm --filter @4lothru/sdk exec tsup --watch --config ../4lothru/tsup.config.ts",
+    "postinstall": "node bin/postinstall.js"
   },
   "dependencies": {
     "commander": "^12.1.0",
     "yaml": "^2.5.0",
     "zod": "^3.23.8"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
   }
 }

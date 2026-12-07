@@ -25,6 +25,18 @@ describe("GuideStepSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts an exact-value requirement on an input step", () => {
+    const result = GuideStepSchema.safeParse({
+      id: "s-exact",
+      action: "input",
+      target: { selector: "#amount" },
+      value: "1000",
+      exactValue: true,
+      instruction: "Enter exactly 1000.",
+    });
+    expect(result.success).toBe(true);
+  });
+
   it("accepts a navigate action with a url and no target", () => {
     const result = GuideStepSchema.safeParse({
       id: "s2",

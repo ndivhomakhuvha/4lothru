@@ -165,6 +165,28 @@ body {
   background: #3f6ce0;
 }
 
+.btn-secondary {
+  background: #252a3b;
+  color: #f4f5f7;
+  border: 1px solid #3a4258;
+}
+
+.btn-secondary:hover {
+  background: #30374c;
+}
+
+.sso-button {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.auth-divider {
+  margin: 16px 0;
+  color: #6f7689;
+  font-size: 12px;
+  text-align: center;
+}
+
 .btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -189,3 +211,364 @@ code {
   padding: 2px 6px;
   border-radius: 4px;
 }
+
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.key-value {
+  flex: 1 1 320px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.command-block {
+  margin: 12px 0 24px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: #0f111a;
+  border: 1px solid #252a3b;
+  border-radius: 10px;
+}
+
+.command-block code {
+  padding: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.guide-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.guide-title-row h1 {
+  margin-bottom: 0;
+}
+
+.guide-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.health-badge,
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+}
+
+.health-passed {
+  background: rgba(66, 211, 146, 0.16);
+  color: #42d392;
+}
+
+.health-failed {
+  background: rgba(255, 107, 107, 0.16);
+  color: #ff8b8b;
+}
+
+.health-running {
+  background: rgba(127, 156, 255, 0.16);
+  color: #9db4ff;
+}
+
+.health-none {
+  background: rgba(255, 255, 255, 0.08);
+  color: #9aa1b5;
+}
+
+.status-superseded {
+  background: rgba(255, 196, 87, 0.16);
+  color: #ffc457;
+}
+
+.status-archived {
+  background: rgba(255, 255, 255, 0.08);
+  color: #9aa1b5;
+}
+
+.notice {
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice-superseded {
+  background: rgba(255, 196, 87, 0.1);
+  border: 1px solid rgba(255, 196, 87, 0.35);
+  color: #ffd88a;
+}
+
+.notice-archived {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #2a2f42;
+  color: #c4c9d8;
+}
+
+.notice a {
+  color: inherit;
+  font-weight: 700;
+}
+
+.guide-health-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 12px;
+}
+
+.cloud-shell {
+  width: 100%;
+  max-width: 960px;
+}
+
+.cloud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 20px;
+  margin-bottom: 28px;
+  background: #171a26;
+  border: 1px solid #252a3b;
+  border-radius: 12px;
+}
+
+.cloud-brand {
+  color: #fff;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.cloud-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.cloud-header-actions select {
+  background: #0f111a;
+  color: #f4f5f7;
+  border: 1px solid #2a2f42;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.auth-page {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.auth-card {
+  max-width: 440px;
+}
+
+.auth-form {
+  display: grid;
+  gap: 14px;
+  margin: 24px 0 16px;
+}
+
+.auth-form label {
+  display: grid;
+  gap: 6px;
+  color: #d4d7e2;
+  font-size: 13px;
+}
+
+.auth-form input {
+  width: 100%;
+  padding: 10px 12px;
+  color: #f4f5f7;
+  background: #0f111a;
+  border: 1px solid #2a2f42;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.auth-form input:focus {
+  outline: 2px solid #4f7cff;
+  outline-offset: 1px;
+}
+
+.form-error {
+  color: #ff8b8b;
+  font-size: 13px;
+  margin: 0;
+}
+
+.link-button {
+  appearance: none;
+  background: none;
+  border: none;
+  color: #9db4ff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.link-button:hover {
+  color: #fff;
+}
+
+.link-button:disabled {
+  color: #6a7082;
+  cursor: not-allowed;
+}
+
+.usage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.usage-item {
+  display: grid;
+  gap: 4px;
+  min-width: 120px;
+  padding: 14px 16px;
+  background: #171a26;
+  border: 1px solid #252a3b;
+  border-radius: 12px;
+}
+
+.usage-item strong {
+  font-size: 20px;
+}
+
+.usage-item span {
+  color: #9aa1b5;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.plan-card {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  background: #171a26;
+  border: 1px solid #252a3b;
+  border-radius: 12px;
+}
+
+.plan-card h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.plan-card ul {
+  margin: 0;
+  padding-left: 18px;
+  color: #9aa1b5;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.plan-current {
+  border-color: #4f7cff;
+  box-shadow: 0 0 0 1px rgba(79, 124, 255, 0.35);
+}
+
+.plan-price {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.editor-card {
+  max-width: 860px;
+}
+
+.editor-label {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  color: #d4d7e2;
+  font-size: 13px;
+}
+
+.editor-label select,
+.editor-label input,
+.database-form input {
+  background: #0f111a;
+  color: #f4f5f7;
+  border: 1px solid #2a2f42;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.database-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.database-form input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.database-status {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.editor-textarea {
+  width: 100%;
+  min-height: 420px;
+  padding: 14px;
+  color: #f4f5f7;
+  background: #0f111a;
+  border: 1px solid #2a2f42;
+  border-radius: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+

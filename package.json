@@ -9,6 +9,9 @@
   "scripts": {
     "postinstall": "pnpm --filter @4lothru/guide-schema build && pnpm --filter @4lothru/sdk build && pnpm --filter 4lothru build",
     "dev": "node scripts/dev.mjs",
+    "cloud:dev": "node scripts/cloud-dev.mjs",
+    "precloud:dev": "pnpm --filter @4lothru/guide-schema build && pnpm --filter @4lothru/sdk build && pnpm --filter 4lothru build",
+    "cloud:start": "pnpm --filter @4lothru/cloud start",
     "dev:viewer": "concurrently -n viewer,runs -c cyan,magenta \"pnpm --filter @4lothru/viewer dev\" \"node apps/run-server/server.mjs\"",
     "run-server": "node apps/run-server/server.mjs",
     "release:publish": "node scripts/publish-package.mjs",
@@ -20,7 +23,10 @@
     "changeset": "changeset",
     "version-packages": "changeset version",
     "guides:validate": "node packages/cli/bin/trail.js validate",
+    "guides:validate:strict": "node packages/cli/bin/trail.js validate --strict",
     "guides:build": "node packages/cli/bin/trail.js build",
+    "guides:check": "node packages/cli/bin/trail.js check",
+    "guides:publish": "node packages/cli/bin/trail.js publish",
     "guides:preview": "node packages/cli/bin/trail.js preview",
     "typecheck": "pnpm -r typecheck"
   },

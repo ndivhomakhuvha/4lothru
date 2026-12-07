@@ -1,8 +1,16 @@
 import { expect, test, type AriaRole, type Locator, type Page } from "@playwright/test";
 import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
 
-const VIEWER_URL = "http://localhost:5173";
-const SUPPORTED_APP_ORIGINS = new Set(["http://localhost:3001", "http://localhost:3002"]);
+const VIEWER_URL = process.env.GUIDE_BASE_URL ?? "http://localhost:5173";
+const SUPPORTED_APP_ORIGINS = new Set(
+  (process.env.GUIDE_TARGET_ORIGINS ?? "http://localhost:3001,http://localhost:3002")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/$/, ""))
+    .filter(Boolean),
+);
+const APPLICATION_FILTER = process.env.GUIDE_APPLICATION ?? "";
+const RELEASE_FILTER = process.env.GUIDE_RELEASE ?? "";
+const GUIDE_FILTER = process.env.GUIDE_ID ?? "";
 
 function targetLocator(page: Page, target: Target): Locator {
   if (target.testId) return page.getByTestId(target.testId);
@@ -57,8 +65,12 @@ async function runGuide(page: Page, guide: Guide): Promise<void> {
           await locator.click({ force: true });
         } else if (step.action === "input") {
           await locator.fill(step.value);
+          // Input/select auto-advance waits for the field's change event, like
+          // a real tester leaving the field, so blur after filling.
+          await locator.blur();
         } else if (step.action === "select") {
           await locator.selectOption(step.value);
+          await locator.blur();
         }
       }
 
@@ -69,22 +81,32 @@ async function runGuide(page: Page, guide: Guide): Promise<void> {
   await expect(page.getByText("4lothru Guide Complete")).toBeVisible();
 }
 
-test("all guides complete against their configured local application", async ({ page, request }) => {
+test("all configured guides complete against their configured application", async ({ page, request }) => {
   const catalogResponse = await request.get(`${VIEWER_URL}/guides/index.json`);
   expect(catalogResponse.ok()).toBeTruthy();
   const catalog = (await catalogResponse.json()) as Array<{
     id: string;
     release: string;
+    application: string;
     startUrl: string;
   }>;
 
-  const supportedGuides = catalog.filter((guide) => SUPPORTED_APP_ORIGINS.has(new URL(guide.startUrl).origin));
+  const selectedGuides = catalog.filter(
+    (guide) =>
+      (!APPLICATION_FILTER || guide.application === APPLICATION_FILTER) &&
+      (!RELEASE_FILTER || guide.release === RELEASE_FILTER) &&
+      (!GUIDE_FILTER || guide.id === GUIDE_FILTER),
+  );
+
+  const supportedGuides = selectedGuides.filter((guide) =>
+    SUPPORTED_APP_ORIGINS.has(new URL(guide.startUrl).origin),
+  );
   expect(supportedGuides.length).toBeGreaterThan(0);
 
-  for (const entry of catalog) {
+  for (const entry of selectedGuides) {
     const origin = new URL(entry.startUrl).origin;
     if (!SUPPORTED_APP_ORIGINS.has(origin)) {
-      console.warn(`Skipping ${entry.release}/${entry.id}: application origin ${origin} is not configured in CI.`);
+      console.warn(`Skipping ${entry.release}/${entry.id}: application origin ${origin} is not configured.`);
       continue;
     }
 

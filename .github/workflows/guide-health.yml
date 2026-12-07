@@ -1,0 +1,125 @@
+name: Guide health
+
+on:
+  schedule:
+    # Nightly at 04:00 UTC. Change this to match your staging window.
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Application base URL (overrides GUIDE_TARGET_BASE_URL)"
+        required: false
+        type: string
+      application:
+        description: "Guide application filter (overrides GUIDE_APPLICATION)"
+        required: false
+        type: string
+      guide_base_url:
+        description: "Guide catalog base URL (overrides GUIDE_BASE_URL)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: guide-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Run guides
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET_BASE_URL: ${{ github.event.inputs.base_url || vars.GUIDE_TARGET_BASE_URL }}
+      GUIDE_APPLICATION: ${{ github.event.inputs.application || vars.GUIDE_APPLICATION }}
+      GUIDE_BASE_URL: ${{ github.event.inputs.guide_base_url || vars.GUIDE_BASE_URL }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.1.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Check the configured environment
+        id: remote
+        if: env.TARGET_BASE_URL != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          args=(--base-url "$TARGET_BASE_URL" --json)
+          if [ -n "$GUIDE_APPLICATION" ]; then args+=(--application "$GUIDE_APPLICATION"); fi
+          if [ -n "$GUIDE_BASE_URL" ]; then args+=(--guide-base-url "$GUIDE_BASE_URL"); fi
+          pnpm guides:check "${args[@]}" > guide-health.json
+
+      - name: Check the local demo applications
+        id: local
+        if: env.TARGET_BASE_URL == ''
+        continue-on-error: true
+        run: pnpm test:e2e
+
+      - name: Upload guide health report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guide-health
+          path: guide-health.json
+          if-no-files-found: ignore
+
+      - name: Report a failed check
+        if: steps.remote.outcome == 'failure' || steps.local.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          title="Guide health check failed"
+          existing="$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')"
+          {
+            echo "The scheduled guide health check failed on $(date -u +%F)."
+            echo ""
+            echo "Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            if [ -f guide-health.json ]; then
+              echo ""
+              echo '```json'
+              cat guide-health.json
+              echo '```'
+            fi
+          } > issue-body.md
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file issue-body.md
+          else
+            gh issue create --title "$title" --body-file issue-body.md
+          fi
+
+      - name: Close a recovered issue
+        if: steps.remote.outcome != 'failure' && steps.local.outcome != 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          title="Guide health check failed"
+          existing="$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "Guide health check passed again on $(date -u +%F)."
+          fi
+
+      - name: Fail when guides are unhealthy
+        if: steps.remote.outcome == 'failure' || steps.local.outcome == 'failure'
+        run: exit 1

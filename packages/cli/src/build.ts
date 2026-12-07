@@ -44,6 +44,10 @@ export function runBuild(options: BuildOptions = {}): void {
   for (const result of guides) {
     if (!result.success) continue;
 
+    for (const warning of result.warnings) {
+      console.warn(`⚠ ${result.source.release}/${result.source.file} ${warning.path}: ${warning.message}`);
+    }
+
     const outDir = path.join(stagingRoot, result.source.release);
     mkdirSync(outDir, { recursive: true });
     const outFile = path.join(outDir, `${result.guide.id}.json`);
@@ -65,6 +69,8 @@ export function runBuild(options: BuildOptions = {}): void {
           release: result.source.release,
           stepCount: result.guide.steps.length,
           startUrl: result.guide.start.url,
+          status: result.guide.status,
+          ...(result.guide.supersededBy ? { supersededBy: result.guide.supersededBy } : {}),
         };
       }).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
       null,

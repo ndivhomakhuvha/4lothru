@@ -130,6 +130,64 @@ steps:
       });
     }
   });
+  it("defaults the lifecycle status to active", () => {
+    const result = GuideSchema.safeParse({
+      id: "X",
+      title: "X",
+      application: "demo",
+      release: "2026.08.26",
+      start: { url: "http://localhost:3001" },
+      steps: [
+        { id: "s1", action: "click", target: { testId: "submit" }, instruction: "Click submit." },
+      ],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.status).toBe("active");
+  });
+
+  it("requires a replacement for a superseded guide", () => {
+    const withoutReplacement = GuideSchema.safeParse({
+      id: "X",
+      title: "X",
+      application: "demo",
+      release: "2026.08.26",
+      start: { url: "http://localhost:3001" },
+      status: "superseded",
+      steps: [
+        { id: "s1", action: "click", target: { testId: "submit" }, instruction: "Click submit." },
+      ],
+    });
+    expect(withoutReplacement.success).toBe(false);
+
+    const withReplacement = GuideSchema.safeParse({
+      id: "X",
+      title: "X",
+      application: "demo",
+      release: "2026.08.26",
+      start: { url: "http://localhost:3001" },
+      status: "superseded",
+      supersededBy: { release: "2026.09.01", id: "X" },
+      steps: [
+        { id: "s1", action: "click", target: { testId: "submit" }, instruction: "Click submit." },
+      ],
+    });
+    expect(withReplacement.success).toBe(true);
+  });
+
+  it("rejects supersededBy on a guide that is not superseded", () => {
+    const result = GuideSchema.safeParse({
+      id: "X",
+      title: "X",
+      application: "demo",
+      release: "2026.08.26",
+      start: { url: "http://localhost:3001" },
+      supersededBy: { release: "2026.09.01", id: "X" },
+      steps: [
+        { id: "s1", action: "click", target: { testId: "submit" }, instruction: "Click submit." },
+      ],
+    });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("guide composition", () => {

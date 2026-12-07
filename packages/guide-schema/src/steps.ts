@@ -15,6 +15,11 @@ export const InputStepSchema = z
     action: z.literal("input"),
     target: TargetSchema,
     value: z.string(),
+    /**
+     * Require the tester to enter exactly `value`. By default any value the
+     * field accepts satisfies the step.
+     */
+    exactValue: z.boolean().optional(),
     instruction,
     autoAdvance,
   })
@@ -26,6 +31,8 @@ export const SelectStepSchema = z
     action: z.literal("select"),
     target: TargetSchema,
     value: z.string(),
+    /** Require exactly the option in `value`; by default any valid option works. */
+    exactValue: z.boolean().optional(),
     instruction,
     autoAdvance,
   })

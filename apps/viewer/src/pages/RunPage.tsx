@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { apiFetch } from "../cloud";
 
 type Step = { stepId: string; status: string; detail?: string; screenshot?: string };
 type Run = {
@@ -17,7 +18,7 @@ export default function RunPage() {
   const [run, setRun] = useState<Run | null>(null);
 
   useEffect(() => {
-    fetch(`/api/runs/${runId}`).then((response) => response.json()).then(setRun).catch(() => setRun(null));
+    apiFetch(`/api/runs/${runId}`).then((response) => response.json()).then(setRun).catch(() => setRun(null));
   }, [runId]);
 
   if (!run) return <div className="guide-card"><p className="hint">Loading run…</p></div>;

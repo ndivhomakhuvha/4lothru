@@ -1,4 +1,4 @@
-import { parse as parseYamlText } from "yaml";
+import { parse as parseYamlText, stringify as stringifyYamlText } from "yaml";
 import type { ZodError } from "zod";
 import { AuthorGuideSchema, GuideSchema, type AuthorGuide, type Guide } from "./guide.js";
 
@@ -84,6 +84,10 @@ export function parseAuthorGuideYaml(yamlText: string): AuthorGuideParseResult {
     };
   }
   return parseAuthorData(raw);
+}
+
+export function stringifyGuideYaml(guide: Guide): string {
+  return stringifyYamlText(guide, { lineWidth: 0 });
 }
 
 export function parseGuideJson(jsonText: string): GuideParseResult {

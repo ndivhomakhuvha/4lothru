@@ -1,0 +1,28 @@
+{
+  "name": "@4lothru/cloud",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@4lothru/guide-schema": "workspace:*",
+    "@electric-sql/pglite": "^0.6.1",
+    "dotenv": "^17.0.0",
+    "jose": "^6.0.0",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.23.1",
+    "stripe": "^23.2.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.15",
+    "@types/nodemailer": "^7.0.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.1",
+    "typescript": "^5.5.4"
+  }
+}

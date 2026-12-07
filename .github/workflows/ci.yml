@@ -36,8 +36,8 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
-      - name: Validate guides
-        run: pnpm guides:validate
+      - name: Validate guides (strict)
+        run: pnpm guides:validate:strict
 
       - name: Build guides
         run: pnpm guides:build

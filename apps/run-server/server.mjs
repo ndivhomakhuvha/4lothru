@@ -19,7 +19,8 @@ database.exec(`
     url TEXT NOT NULL,
     status TEXT NOT NULL,
     started_at TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    completion_event TEXT
   );
   CREATE TABLE IF NOT EXISTS run_steps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,6 +36,11 @@ database.exec(`
 `);
 try {
   database.exec("ALTER TABLE runs ADD COLUMN total_steps INTEGER NOT NULL DEFAULT 0");
+} catch {
+  // The column already exists.
+}
+try {
+  database.exec("ALTER TABLE runs ADD COLUMN completion_event TEXT");
 } catch {
   // The column already exists.
 }
@@ -111,10 +117,78 @@ const server = createServer(async (request, response) => {
           .get(runId);
         const completedAllSteps = Number(run?.totalSteps ?? 0) > 0 && Number(passed?.count ?? 0) >= Number(run?.totalSteps);
         database
-          .prepare("UPDATE runs SET status = ?, completed_at = ? WHERE id = ?")
-          .run(body.type === "completed" && completedAllSteps ? "passed" : "failed", now, runId);
+          .prepare("UPDATE runs SET status = ?, completed_at = ?, completion_event = ? WHERE id = ?")
+          .run(body.type === "completed" && completedAllSteps ? "passed" : "failed", now, body.type, runId);
+      } else if (body.type === "step-passed") {
+        // Older SDK versions captured the screenshot before sending the final
+        // step-passed event, so "completed" could arrive first and mark an
+        // otherwise successful run as failed. If the run was completed and the
+        // late event fills in the last step, correct the status.
+        const run = database
+          .prepare("SELECT total_steps AS totalSteps, completion_event AS completionEvent FROM runs WHERE id = ?")
+          .get(runId);
+        if (run?.completionEvent === "completed") {
+          const passed = database
+            .prepare("SELECT COUNT(DISTINCT step_index) AS count FROM run_steps WHERE run_id = ? AND status = 'passed'")
+            .get(runId);
+          const completedAllSteps =
+            Number(run.totalSteps ?? 0) > 0 && Number(passed?.count ?? 0) >= Number(run.totalSteps);
+          if (completedAllSteps) {
+            database.prepare("UPDATE runs SET status = 'passed' WHERE id = ?").run(runId);
+          }
+        }
       }
       json(response, 204, {});
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/guides/health") {
+      const rows = database
+        .prepare(
+          "SELECT release, guide_id AS guideId, status, started_at AS startedAt FROM runs ORDER BY started_at DESC",
+        )
+        .all();
+      const health = new Map();
+
+      for (const row of rows) {
+        const key = `${row.release}:${row.guideId}`;
+        let entry = health.get(key);
+        if (!entry) {
+          entry = {
+            release: row.release,
+            guideId: row.guideId,
+            totalRuns: 0,
+            passedRuns: 0,
+            failedRuns: 0,
+            lastStatus: row.status,
+            lastRunAt: row.startedAt,
+            lastFailedStep: null,
+          };
+          health.set(key, entry);
+        }
+        entry.totalRuns += 1;
+        if (row.status === "passed") entry.passedRuns += 1;
+        else if (row.status === "failed") entry.failedRuns += 1;
+      }
+
+      const failedSteps = database
+        .prepare(
+          `SELECT r.release AS release, r.guide_id AS guideId, s.step_id AS stepId, s.detail AS detail
+           FROM run_steps s
+           JOIN runs r ON r.id = s.run_id
+           WHERE s.status = 'failed'
+           ORDER BY s.created_at DESC`,
+        )
+        .all();
+
+      for (const step of failedSteps) {
+        const entry = health.get(`${step.release}:${step.guideId}`);
+        if (entry && !entry.lastFailedStep) {
+          entry.lastFailedStep = { stepId: step.stepId, detail: step.detail };
+        }
+      }
+
+      json(response, 200, [...health.values()]);
       return;
     }
 

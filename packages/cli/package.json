@@ -16,7 +16,10 @@
     "bin",
     "src/cli.ts",
     "src/build.ts",
+    "src/check.ts",
+    "src/init.ts",
     "src/preview.ts",
+    "src/publish.ts",
     "src/validate.ts"
   ],
   "scripts": {
@@ -28,6 +31,7 @@
     "tsx": "^4.19.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.47.2",
     "@types/node": "^20.14.15",
     "typescript": "^5.5.4"
   }
