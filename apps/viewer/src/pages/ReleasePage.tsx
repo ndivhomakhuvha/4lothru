@@ -3,7 +3,6 @@ import { Link, useParams } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
-import { CLOUD_MODE } from "../cloud";
 import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import { loadSettings, saveSettings } from "../settings";
 
@@ -39,13 +38,7 @@ export default function ReleasePage() {
     return (
       <div className="error-card">
         <h1>Unable to load guides</h1>
-        {CLOUD_MODE ? (
-          <p>
-            Check the cloud API, or connect a workspace database in <Link to="/settings">Settings</Link>.
-          </p>
-        ) : (
-          <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
-        )}
+        <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
       </div>
     );
   }
@@ -55,9 +48,8 @@ export default function ReleasePage() {
       <header className="catalog-header">
         <div>
           <Link className="back-link" to="/">← All releases</Link>
-          {CLOUD_MODE ? (
-            <Link className="back-link" to="/editor">+ New guide</Link>
-          ) : null}
+          <Link className="back-link" to="/record">● Record a guide</Link>
+          <Link className="back-link" to="/editor">Import YAML</Link>
           <p className="eyebrow">Release</p>
           <h1>{release}</h1>
           <p className="hint">Select a guide to open the application and start testing.</p>
@@ -79,7 +71,7 @@ export default function ReleasePage() {
             <div>
               <h2>{guide.title}</h2>
               <p className="guide-meta">
-                <span>{guide.id} · {guide.application}</span>
+                <span>{guide.id} · {guide.application}{guide.local ? " · imported" : ""}</span>
                 <GuideStatusBadge status={guide.status} />
                 <GuideHealthBadge health={health.get(healthKey(guide.release, guide.id))} />
               </p>

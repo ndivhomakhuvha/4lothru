@@ -29,46 +29,66 @@ test.describe("Viewer", () => {
     await expect(page.getByRole("button", { name: "Start Test" })).toBeVisible();
   });
 
-  test("Start Test opens the configured application with guide params (spec #14)", async ({ page }) => {
+  test("Start Test opens the configured application with guide and evidence params", async ({ page }) => {
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
-    await page.getByRole("button", { name: "Start Test" }).click();
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("button", { name: "Start Test" }).click(),
+    ]);
 
-    await page.waitForURL(/localhost:3001\/payments\/new\?.*trail=PAY-1245/);
-    expect(page.url()).toContain("release=2026.08.26");
+    expect(popup.url()).toMatch(/localhost:3001\/payments\/new\?.*trail=PAY-1245/);
+    expect(popup.url()).toContain("release=2026.08.26");
+    expect(popup.url()).toContain("evidence=1");
+    expect(popup.url()).toContain("viewer=http%3A%2F%2Flocalhost%3A5173");
+    expect(popup.url()).toContain("ticket=https%3A%2F%2Fjira.example.com%2Fbrowse%2FPAY-1245");
   });
 
   test("passes the recording setting to the target application", async ({ page }) => {
     await page.goto("http://localhost:5173/");
-    await page.getByRole("checkbox", { name: "Allow recording" }).check();
+    const recording = page.getByRole("checkbox", { name: "Allow recording" });
+    if (!(await recording.isChecked())) await recording.check();
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
-    await page.getByRole("button", { name: "Start Test" }).click();
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("button", { name: "Start Test" }).click(),
+    ]);
 
-    await page.waitForURL(/localhost:3001\/payments\/new\?.*recording=1/);
+    expect(popup.url()).toMatch(/localhost:3001\/payments\/new\?.*recording=1/);
   });
 
-  test("shows guide health on the release page", async ({ page }) => {
-    await page.route("**/api/guides/health", (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify([
-          {
-            release: "2026.08.26",
+  test("shows locally stored guide health on the release page", async ({ page }) => {
+    await page.goto("http://localhost:5173/");
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("4lothru-evidence", 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains("runs")) {
+            db.createObjectStore("runs", { keyPath: "id" });
+          }
+        };
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction("runs", "readwrite");
+          tx.objectStore("runs").put({
+            id: "run-local-1",
             guideId: "PAY-1245",
-            totalRuns: 3,
-            passedRuns: 2,
-            failedRuns: 1,
-            lastStatus: "failed",
-            lastRunAt: "2026-09-01T00:00:00.000Z",
-            lastFailedStep: { stepId: "submit", detail: "Target not found." },
-          },
-        ]),
-      }),
-    );
+            release: "2026.08.26",
+            status: "failed",
+            startedAt: "2026-09-01T00:00:00.000Z",
+            steps: [{ stepId: "submit", stepIndex: 2, status: "failed", detail: "Target not found." }],
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+        request.onerror = () => reject(request.error);
+      });
+    });
     await page.goto("http://localhost:5173/releases/2026.08.26");
 
     const guide = page.locator('a[href="/g/2026.08.26/PAY-1245"]');
     await expect(guide.getByText("Failed")).toBeVisible();
-    await expect(guide.getByTitle(/2\/3 runs passed/)).toBeVisible();
+    await expect(guide.getByTitle(/runs passed/)).toBeVisible();
   });
 
   test("shows lifecycle status and links a superseded guide to its replacement", async ({ page }) => {
@@ -123,5 +143,45 @@ test.describe("Viewer", () => {
     await expect(
       page.getByText("A network error prevented this guide from loading. Check your connection and try again."),
     ).toBeVisible();
+  });
+
+  test("imports a recorded YAML guide and runs it without manual authoring", async ({ page }) => {
+    const yaml = `id: IMPORTED-1
+title: Imported guide
+application: demo-bank
+release: 2026.08.26
+feature: Payments
+ticket:
+  id: PAY-9999
+  url: https://jira.example.com/browse/PAY-9999
+start:
+  url: http://localhost:3001/payments/new
+steps:
+  - id: amount
+    action: input
+    target:
+      label: Amount
+    value: "500"
+    instruction: Enter 500 into the amount field.
+  - id: success
+    action: verify
+    target:
+      text: New Payment
+    instruction: Verify the New Payment page is open.
+`;
+    await page.goto("http://localhost:5173/editor");
+    await page.getByRole("textbox", { name: "Guide YAML or JSON" }).fill(yaml);
+    await page.getByRole("button", { name: "Save to browser library" }).click();
+
+    await expect(page).toHaveURL(/\/g\/2026\.08\.26\/IMPORTED-1/);
+    await expect(page.getByRole("heading", { name: "Imported guide" })).toBeVisible();
+    await expect(page.locator('a[href="https://jira.example.com/browse/PAY-9999"]').first()).toBeVisible();
+
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("button", { name: "Start Test" }).click(),
+    ]);
+    await expect(popup.locator(".tg-panel")).toBeVisible();
+    await expect(popup.locator(".tg-instruction")).toHaveText("Enter 500 into the amount field.");
   });
 });

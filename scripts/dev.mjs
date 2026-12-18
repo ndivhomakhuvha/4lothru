@@ -72,8 +72,3 @@ startNode("schema", "packages/guide-schema", "packages/guide-schema/node_modules
 startNode("sdk", "packages/sdk", "packages/sdk/node_modules/tsup/dist/cli-default.js", ["--watch"]);
 startNode("viewer", "apps/viewer", "apps/viewer/node_modules/vite/bin/vite.js");
 startNode("demo", "apps/demo-app", "apps/demo-app/node_modules/vite/bin/vite.js", ["--port", "3001"]);
-startNode("angular", "apps/angular-fixture", "apps/angular-fixture/node_modules/vite/bin/vite.js", [
-  "--port",
-  "3002",
-]);
-startNode("runs", ".", "apps/run-server/server.mjs");

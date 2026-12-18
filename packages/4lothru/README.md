@@ -1,8 +1,9 @@
 # 4lothru
 
-Create interactive, step-by-step browser testing guides that run directly
-inside your application. `4lothru` combines a framework-independent TypeScript
-SDK with a CLI for validating and building guide files.
+Create interactive, step-by-step browser guides that run directly inside your
+application. `4lothru` combines a framework-independent TypeScript SDK with a CLI
+for validating, importing, and building YAML guide files. There is no database,
+backend, or billing component.
 
 ## Install
 
@@ -32,19 +33,15 @@ guides/
       <guide>.yaml
 ```
 
-- `<release>` is the release folder name (for example `2026.08.26`).
-- The YAML `release` field must match the release directory name.
-- The YAML `id` is the guide's canonical ID. `4lothru build` writes
-  `dist/releases/<release>/<id>.json` (named by `id`, not the source filename).
-- `start.url` should point to the page in your application where the guide begins.
-
-Example:
-
 ```yaml
 id: PAY-1245
 title: Create a Payment
 application: demo-bank
 release: 2026.08.26
+feature: Payments
+ticket:
+  id: PAY-1245
+  url: https://jira.example.com/browse/PAY-1245
 
 start:
   url: https://app.example.com/payments/new
@@ -62,38 +59,57 @@ steps:
 holds any value its own constraints accept. Add `exactValue: true` when a test
 must observe one specific entry.
 
-Mark obsolete guides instead of deleting them:
+Guides self-heal when labels, IDs, or copy change slightly: semantic targets are
+tried first, then a previously learned target, then a fuzzy match using the
+recorded target fingerprint. Healed steps are marked in the evidence.
 
-```yaml
-status: superseded
-supersededBy:
-  release: 2026.09.01
-  id: PAY-1245
+## Record guides and share them as YAML
+
+```ts
+import { Trail } from "4lothru";
+
+const recording = Trail.startRecording({
+  id: "PAY-RECORDED",
+  title: "Recorded payment flow",
+  application: "demo-bank",
+  release: "2026.08.26",
+  feature: "Payments",
+  ticket: { id: "PAY-1245", url: "https://jira.example.com/browse/PAY-1245" },
+});
+recording.stop();
+recording.download(); // PAY-RECORDED.yaml
 ```
 
-`status` is `active` (default), `superseded`, or `archived`.
+The viewer also has a built-in **Record a guide** flow at `/record`: enter your
+application URL, perform the feature steps in the opened app tab, and the steps
+are streamed live to the viewer and saved directly to its guide library. The
+target app only needs `Trail.init()` installed.
+
+Anyone can recreate the guide from that YAML: import it in the viewer’s
+`/editor`, or run `npx 4lothru import PAY-RECORDED.yaml`.
+
+## Evidence screenshots and tickets
+
+When a guide runs from the viewer, each completed step captures a screenshot and
+saves it locally in the browser (IndexedDB) grouped by feature, with the linked
+ticket. The viewer streams evidence from the application via `postMessage` and
+shows it at `/g/<release>/<id>/evidence` and `/evidence`, where you can view and
+download screenshots, copy an evidence link, download a self-contained HTML
+report, export/import JSON bundles, and edit the ticket link. No server or
+database is involved.
 
 ## CLI
-
-Run these commands from the project root that contains `guides/`:
 
 ```bash
 npx 4lothru init               # interactive setup for checks and nightly scans
 npx 4lothru validate           # validates YAML guides under guides/releases/
 npx 4lothru validate --strict  # also fails on maintenance warnings
+npx 4lothru import <file>      # import a recorded YAML/JSON guide
 npx 4lothru build              # writes JSON assets to dist/releases/ and dist/index.json
 npx 4lothru check --base-url https://staging.example.com  # run every guide in a browser
-npx 4lothru publish --api-url https://guides.example.com --api-key 4l_...  # push to a cloud workspace
 npx 4lothru preview            # starts a local viewer server for manual testing
 ```
 
-`4lothru init` writes `4lothru.config.json` and can generate a nightly
-`.github/workflows/guide-health.yml`. `4lothru check` uses the config by default
-and needs `@playwright/test` plus `npx playwright install chromium`.
-
-The CLI validates the guide contract and produces the JSON assets consumed by
-the browser SDK. Serve `dist/` from your application (by default at `/guides`)
-so the built guide JSON is available to the SDK.
-
 See the [full documentation](https://github.com/ndivhomakhuvha/4lothru#readme)
-for guide syntax, reusable scenarios, deployment, and release workflows.
+for guide syntax, self-healing, evidence, reusable scenarios, and release
+workflows.

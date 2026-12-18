@@ -60,4 +60,32 @@ describe("resolveTarget", () => {
     expect(attempts).toHaveLength(1);
     expect(attempts[0]?.found).toBe(false);
   });
+
+  it("self-heals when a label changes slightly", () => {
+    document.body.innerHTML = `
+      <label for="amount">Payment amount</label>
+      <input id="amount" />
+    `;
+    const result = resolveTarget({ label: "Amount", fingerprint: { tag: "input", id: "amount" } }, { action: "input" });
+    expect(result.element?.id).toBe("amount");
+    expect(result.healed).toBe(true);
+    expect(result.healedTarget).toMatchObject({ label: "Payment amount" });
+  });
+
+  it("self-heals when a test id is renamed", () => {
+    document.body.innerHTML = `<button data-testid="submit-payment-v2">Submit payment</button>`;
+    const result = resolveTarget(
+      { testId: "submit-payment", fingerprint: { tag: "button", role: "button", text: "Submit payment" } },
+      { action: "click" },
+    );
+    expect(result.element?.textContent).toBe("Submit payment");
+    expect(result.healed).toBe(true);
+  });
+
+  it("still reports a missing element when nothing is similar", () => {
+    document.body.innerHTML = `<nav><a href="/">Dashboard</a></nav>`;
+    const result = resolveTarget({ text: "Payment successful" }, { action: "verify" });
+    expect(result.element).toBeNull();
+    expect(result.healed).toBe(false);
+  });
 });

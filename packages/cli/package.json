@@ -17,9 +17,9 @@
     "src/cli.ts",
     "src/build.ts",
     "src/check.ts",
+    "src/import.ts",
     "src/init.ts",
     "src/preview.ts",
-    "src/publish.ts",
     "src/validate.ts"
   ],
   "scripts": {

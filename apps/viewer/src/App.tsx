@@ -1,17 +1,13 @@
+import { useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import CloudShell from "./CloudShell";
-import { CLOUD_MODE } from "./cloud";
-import BillingPage from "./pages/BillingPage";
+import { EvidenceRunSchema } from "@4lothru/guide-schema";
+import { saveEvidenceRun } from "./evidence";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
-import RunsPage from "./pages/RunsPage";
-import RunPage from "./pages/RunPage";
-import MembersPage from "./pages/MembersPage";
-import AuditPage from "./pages/AuditPage";
-import InvitePage from "./pages/InvitePage";
 import EditorPage from "./pages/EditorPage";
-import SettingsPage from "./pages/SettingsPage";
+import EvidencePage from "./pages/EvidencePage";
+import RecordPage from "./pages/RecordPage";
 
 function ViewerRoutes() {
   return (
@@ -19,13 +15,9 @@ function ViewerRoutes() {
       <Route path="/" element={<HomePage />} />
       <Route path="/releases/:release" element={<ReleasePage />} />
       <Route path="/g/:release/:guideId" element={<GuidePage />} />
-      <Route path="/g/:release/:guideId/runs" element={<RunsPage />} />
-      <Route path="/runs/:runId" element={<RunPage />} />
-      <Route path="/billing" element={<BillingPage />} />
-      <Route path="/members" element={<MembersPage />} />
-      <Route path="/settings" element={<SettingsPage />} />
-      <Route path="/audit" element={<AuditPage />} />
-      <Route path="/invite/:token" element={<InvitePage />} />
+      <Route path="/g/:release/:guideId/evidence" element={<EvidencePage />} />
+      <Route path="/evidence" element={<EvidencePage />} />
+      <Route path="/record" element={<RecordPage />} />
       <Route path="/editor" element={<EditorPage />} />
       <Route path="/editor/:release/:guideId" element={<EditorPage />} />
     </Routes>
@@ -33,9 +25,29 @@ function ViewerRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      const data = event.data as { type?: unknown; run?: unknown } | null;
+      if (!data || data.type !== "4lothru:evidence") return;
+      const raw =
+        data.run && typeof data.run === "object"
+          ? { ...(data.run as Record<string, unknown>), sourceOrigin: event.origin }
+          : data.run;
+      const parsed = EvidenceRunSchema.safeParse(raw);
+      if (!parsed.success) return;
+      void saveEvidenceRun(parsed.data).then(() => {
+        window.dispatchEvent(new Event("4lothru:evidence-updated"));
+      });
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
   return (
     <BrowserRouter>
-      <div className="page">{CLOUD_MODE ? <CloudShell><ViewerRoutes /></CloudShell> : <ViewerRoutes />}</div>
+      <div className="page">
+        <ViewerRoutes />
+      </div>
     </BrowserRouter>
   );
 }

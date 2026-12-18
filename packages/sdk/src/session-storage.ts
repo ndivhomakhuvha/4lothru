@@ -1,3 +1,13 @@
+import type { Target } from "../../guide-schema/src/index.js";
+
+export interface HealedTargetRecord {
+  release: string;
+  guideId: string;
+  stepId: string;
+  target: Target;
+  learnedAt: string;
+}
+
 export interface GuideCheckpoint {
   release: string;
   guideId: string;
@@ -19,6 +29,63 @@ export interface ActiveGuide {
 
 const STORAGE_KEY = "trail:checkpoint";
 const ACTIVE_GUIDE_KEY = "trail:active-guide";
+const HEALED_TARGETS_KEY = "trail:healed-targets";
+
+function safeLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function healedKey(release: string, guideId: string, stepId: string): string {
+  return `${release}::${guideId}::${stepId}`;
+}
+
+function readHealedRecords(): Record<string, HealedTargetRecord> {
+  const storage = safeLocalStorage();
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(HEALED_TARGETS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, HealedTargetRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveHealedTarget(input: Omit<HealedTargetRecord, "learnedAt">): void {
+  const storage = safeLocalStorage();
+  if (!storage) return;
+  try {
+    const records = readHealedRecords();
+    records[healedKey(input.release, input.guideId, input.stepId)] = {
+      ...input,
+      learnedAt: new Date().toISOString(),
+    };
+    storage.setItem(HEALED_TARGETS_KEY, JSON.stringify(records));
+  } catch {
+    // Storage can be full/disabled; self-healing still works for this run.
+  }
+}
+
+export function loadHealedTarget(release: string, guideId: string, stepId: string): Target | null {
+  const records = readHealedRecords();
+  const record = records[healedKey(release, guideId, stepId)];
+  return record?.target ?? null;
+}
+
+export function clearHealedTargets(): void {
+  const storage = safeLocalStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(HEALED_TARGETS_KEY);
+  } catch {
+    // Ignore.
+  }
+}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;

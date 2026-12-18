@@ -23,11 +23,5 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
-    {
-      command: "cd apps/angular-fixture && exec node node_modules/vite/bin/vite.js --port 3002",
-      url: "http://localhost:3002",
-      reuseExistingServer: !process.env.CI,
-      timeout: 30_000,
-    },
   ],
 });

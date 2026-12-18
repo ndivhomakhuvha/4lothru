@@ -1,4 +1,4 @@
-import { apiFetch } from "./cloud";
+import { listEvidenceRuns } from "./evidence";
 
 export interface GuideHealth {
   release: string;
@@ -19,20 +19,40 @@ export function healthMap(entries: GuideHealth[]): Map<string, GuideHealth> {
   return new Map(entries.map((entry) => [healthKey(entry.release, entry.guideId), entry]));
 }
 
-/** The run API is optional in local development; never block the catalog when it is down. */
+/** Health is computed locally from saved evidence runs (no server). */
 export async function loadGuideHealth(): Promise<GuideHealth[]> {
-  try {
-    const response = await apiFetch("/api/guides/health");
-    if (!response.ok) return [];
-    const value = (await response.json()) as unknown;
-    return Array.isArray(value) ? (value as GuideHealth[]) : [];
-  } catch {
-    return [];
+  const runs = await listEvidenceRuns();
+  const health = new Map<string, GuideHealth>();
+  for (const run of runs) {
+    const key = healthKey(run.release, run.guideId);
+    let entry = health.get(key);
+    if (!entry) {
+      entry = {
+        release: run.release,
+        guideId: run.guideId,
+        totalRuns: 0,
+        passedRuns: 0,
+        failedRuns: 0,
+        lastStatus: run.status,
+        lastRunAt: run.startedAt,
+        lastFailedStep: null,
+      };
+      health.set(key, entry);
+    }
+    if (run.status === "running") continue;
+    entry.totalRuns += 1;
+    if (run.status === "passed") entry.passedRuns += 1;
+    else entry.failedRuns += 1;
+    if (!entry.lastFailedStep) {
+      const failed = run.steps.find((step) => step.status === "failed");
+      if (failed) entry.lastFailedStep = { stepId: failed.stepId, detail: failed.detail ?? null };
+    }
   }
+  return [...health.values()];
 }
 
 export function healthLabel(health?: GuideHealth): string {
-  if (!health) return "No runs";
+  if (!health || health.totalRuns === 0) return "No evidence";
   if (health.lastStatus === "passed") return "Passed";
   if (health.lastStatus === "failed") return "Failed";
   if (health.lastStatus === "running") return "Running";
@@ -40,7 +60,7 @@ export function healthLabel(health?: GuideHealth): string {
 }
 
 export function healthClassName(health?: GuideHealth): string {
-  if (!health) return "health-none";
+  if (!health || health.totalRuns === 0) return "health-none";
   if (health.lastStatus === "passed") return "health-passed";
   if (health.lastStatus === "failed") return "health-failed";
   if (health.lastStatus === "running") return "health-running";
@@ -48,7 +68,7 @@ export function healthClassName(health?: GuideHealth): string {
 }
 
 export function healthDetail(health?: GuideHealth): string {
-  if (!health) return "No test runs recorded for this guide yet.";
+  if (!health || health.totalRuns === 0) return "No evidence runs recorded for this guide yet.";
   const runDate = new Date(health.lastRunAt).toLocaleString();
   const rate = health.totalRuns > 0 ? Math.round((health.passedRuns / health.totalRuns) * 100) : 0;
   const failedStep = health.lastFailedStep

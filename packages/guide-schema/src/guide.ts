@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AuthorGuideStepSchema, GuideStepSchema } from "./steps.js";
+import { GuideTicketSchema } from "./ticket.js";
 
 /** Lifecycle state shown by the viewer and catalog. */
 export const GuideStatusSchema = z.enum(["active", "superseded", "archived"]);
@@ -16,6 +17,13 @@ const lifecycleFields = {
   status: GuideStatusSchema.default("active"),
   /** Required when status is superseded; points at the current replacement. */
   supersededBy: GuideReplacementSchema.optional(),
+};
+
+const featureFields = {
+  /** Feature name used to group evidence screenshots (defaults to the guide title/id). */
+  feature: z.string().min(1).optional(),
+  /** Optional link to a ticket in any ticketing system. */
+  ticket: GuideTicketSchema.optional(),
 };
 
 function refineLifecycle(
@@ -52,6 +60,7 @@ export const GuideSchema = z
     start: z.object({ url: z.string().min(1) }).strict(),
     steps: z.array(GuideStepSchema).min(1, "A guide must contain at least one step."),
     ...lifecycleFields,
+    ...featureFields,
   })
   .passthrough()
   .superRefine(refineLifecycle);
@@ -72,6 +81,7 @@ export const AuthorGuideSchema = z
     extends: z.string().min(1).optional(),
     steps: z.array(AuthorGuideStepSchema),
     ...lifecycleFields,
+    ...featureFields,
   })
   .passthrough()
   .superRefine((guide, context) => {

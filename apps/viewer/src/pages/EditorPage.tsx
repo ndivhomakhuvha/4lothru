@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { parseGuideJson, parseGuideYaml, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
-import { apiFetch } from "../cloud";
+import { getLocalGuide, removeLocalGuide, saveLocalGuide } from "../library";
 
-const NEW_GUIDE = {
+const NEW_GUIDE: Guide = {
   id: "NEW-GUIDE",
   title: "New guide",
   application: "demo-bank",
   release: "2026.08.26",
+  feature: "New feature",
+  ticket: { id: "PAY-0000", url: "https://jira.example.com/browse/PAY-0000" },
+  status: "active",
   start: { url: "http://localhost:3001/" },
   steps: [
     {
@@ -19,39 +22,47 @@ const NEW_GUIDE = {
   ],
 };
 
+function parseGuideText(text: string): ReturnType<typeof parseGuideYaml> {
+  return text.trim().startsWith("{") ? parseGuideJson(text) : parseGuideYaml(text);
+}
+
 export default function EditorPage() {
   const { release, guideId } = useParams<{ release: string; guideId: string }>();
   const navigate = useNavigate();
-  const [text, setText] = useState(JSON.stringify(NEW_GUIDE, null, 2));
-  const [visibility, setVisibility] = useState<"workspace" | "private">("workspace");
+  const [text, setText] = useState(() => stringifyGuideYaml(NEW_GUIDE));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [hasLocal, setHasLocal] = useState(false);
 
   useEffect(() => {
-    if (!release || !guideId) return;
+    if (!release || !guideId) {
+      setHasLocal(false);
+      return;
+    }
+    const local = getLocalGuide(release, guideId);
+    if (local) {
+      setText(stringifyGuideYaml(local));
+      setHasLocal(true);
+      return;
+    }
     setBusy(true);
-    Promise.all([
-      apiFetch(`/api/guides/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}`),
-      apiFetch("/api/guides"),
-    ])
-      .then(async ([guideResponse, catalogResponse]) => {
-        if (!guideResponse.ok) throw new Error(`Guide load failed with ${guideResponse.status}.`);
-        const guide = await guideResponse.json();
-        setText(JSON.stringify(guide, null, 2));
-        if (catalogResponse.ok) {
-          const catalog = (await catalogResponse.json()) as Array<{ id: string; release: string; visibility?: string }>;
-          const entry = catalog.find((item) => item.id === guideId && item.release === release);
-          if (entry?.visibility === "private") setVisibility("private");
-        }
+    fetch(`/guides/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Guide not found in the static catalog.");
+        const result = parseGuideJson(await response.text());
+        if (!result.success) throw new Error("The catalog guide is invalid.");
+        setText(stringifyGuideYaml(result.guide));
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load the guide."))
       .finally(() => setBusy(false));
   }, [release, guideId]);
 
   function parseEditorText(): Guide | null {
+    setError("");
+    setNotice("");
     const trimmed = text.trim();
-    const result = trimmed.startsWith("{") ? parseGuideJson(text) : parseGuideYaml(text);
+    const result = parseGuideText(text);
     if (!result.success) {
       setError(result.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"));
       return null;
@@ -59,41 +70,36 @@ export default function EditorPage() {
     return result.guide;
   }
 
-  async function save() {
+  function validate() {
+    const guide = parseEditorText();
+    if (guide) setNotice(`Valid guide: ${guide.id} (${guide.steps.length} steps).`);
+  }
+
+  function importFile(file: File) {
     setError("");
     setNotice("");
+    void file.text().then((content) => {
+      setText(content);
+      const result = parseGuideText(content);
+      if (!result.success) {
+        setError(result.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"));
+      } else {
+        setNotice(`Loaded ${result.guide.id} — ${result.guide.title}.`);
+      }
+    });
+  }
+
+  function save() {
     const guide = parseEditorText();
     if (!guide) return;
-
-    setBusy(true);
-    try {
-      const response = await apiFetch(
-        `/api/guides/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ guide, visibility }),
-        },
-      );
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `Save failed with ${response.status}.`);
-      }
-      setNotice("Guide saved.");
-      navigate(`/g/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the guide.");
-    } finally {
-      setBusy(false);
-    }
+    saveLocalGuide(guide);
+    setHasLocal(true);
+    navigate(`/g/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`);
   }
 
   function download() {
-    setError("");
-    setNotice("");
     const guide = parseEditorText();
     if (!guide) return;
-
     const blob = new Blob([stringifyGuideYaml(guide)], { type: "text/yaml" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -101,22 +107,13 @@ export default function EditorPage() {
     link.download = `${guide.id}.yaml`;
     link.click();
     URL.revokeObjectURL(url);
+    setNotice(`Downloaded ${guide.id}.yaml — share it with anyone to recreate this guide.`);
   }
 
-  async function remove() {
-    if (!release || !guideId || !window.confirm("Delete this hosted guide?")) return;
-    setBusy(true);
-    try {
-      const response = await apiFetch(
-        `/api/guides/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}`,
-        { method: "DELETE" },
-      );
-      if (!response.ok && response.status !== 204) throw new Error(`Delete failed with ${response.status}.`);
-      navigate(`/releases/${encodeURIComponent(release)}`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not delete the guide.");
-      setBusy(false);
-    }
+  function remove() {
+    if (!release || !guideId || !window.confirm("Remove this imported guide from your browser library?")) return;
+    removeLocalGuide(release, guideId);
+    navigate("/");
   }
 
   return (
@@ -124,43 +121,52 @@ export default function EditorPage() {
       <Link className="back-link" to={release ? `/releases/${release}` : "/"}>
         ← Back
       </Link>
-      <h1>{guideId ? "Edit guide" : "New guide"}</h1>
+      <h1>{guideId ? "Edit / export guide" : "Import or record a guide"}</h1>
       <p className="hint">
-        Paste JSON or YAML, choose who can see it, and save. The server validates the schema before storing it.
-        Recorded YAML from the SDK can be pasted here directly.
+        Paste a YAML/JSON guide (for example one downloaded from the SDK recorder), or import a YAML file.
+        Guides are validated with the schema and kept in this browser&apos;s local library — no server or
+        database is required. Download the YAML to share it with anyone else.
       </p>
 
-      <label className="editor-label">
-        Visibility
-        <select
-          value={visibility}
-          onChange={(event) => setVisibility(event.target.value as "workspace" | "private")}
-        >
-          <option value="workspace">Everyone in the workspace</option>
-          <option value="private">Only me and workspace admins</option>
-        </select>
-      </label>
+      <div className="editor-actions">
+        <label className="btn btn-secondary file-button">
+          Import YAML / JSON
+          <input
+            type="file"
+            accept=".yaml,.yml,.json,application/json,text/yaml"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) importFile(file);
+              event.target.value = "";
+            }}
+          />
+        </label>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={validate}>
+          Validate
+        </button>
+      </div>
 
       <textarea
         className="editor-textarea"
         value={text}
         onChange={(event) => setText(event.target.value)}
         spellCheck={false}
+        aria-label="Guide YAML or JSON"
       />
 
       {error ? <p className="form-error">{error}</p> : null}
       {notice ? <div className="notice notice-superseded">{notice}</div> : null}
 
       <div className="editor-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-          {busy ? "Saving…" : "Save guide"}
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
+          Save to browser library
         </button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={download}>
           Download YAML
         </button>
-        {guideId ? (
-          <button type="button" className="link-button" disabled={busy} onClick={() => void remove()}>
-            Delete guide
+        {hasLocal && guideId ? (
+          <button type="button" className="link-button" disabled={busy} onClick={remove}>
+            Remove imported guide
           </button>
         ) : null}
       </div>

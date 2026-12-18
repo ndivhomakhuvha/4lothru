@@ -4,7 +4,6 @@ import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
 import { loadSettings, saveSettings } from "../settings";
-import { CLOUD_MODE } from "../cloud";
 
 export default function HomePage() {
   const [guides, setGuides] = useState<GuideSummary[]>([]);
@@ -20,6 +19,9 @@ export default function HomePage() {
       })
       .catch(() => setState("error"));
     void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
+    const refresh = () => void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
+    window.addEventListener("4lothru:evidence-updated", refresh);
+    return () => window.removeEventListener("4lothru:evidence-updated", refresh);
   }, []);
 
   function toggleRecording(enabled: boolean) {
@@ -40,34 +42,45 @@ export default function HomePage() {
     <div className="catalog-page">
       <header className="catalog-header">
         <div>
-          <p className="eyebrow">4lothru</p>
+          <p className="eyebrow">4lothru · interactive guides</p>
           <h1>Releases</h1>
-          <p className="hint">Select a release to browse its test guides.</p>
+          <p className="hint">
+            Select a release to open a guide inside the app and capture feature evidence automatically.
+          </p>
         </div>
-        <label className="settings-toggle">
-          <input
-            type="checkbox"
-            checked={recordingEnabled}
-            onChange={(event) => toggleRecording(event.target.checked)}
-          />
-          <span>Allow recording</span>
-        </label>
+        <div className="header-actions">
+          <Link className="btn btn-primary" to="/record">
+            ● Record a guide
+          </Link>
+          <Link className="btn btn-secondary" to="/editor">
+            Import YAML
+          </Link>
+          <Link className="btn btn-secondary" to="/evidence">
+            Evidence
+          </Link>
+          <label className="settings-toggle">
+            <input
+              type="checkbox"
+              checked={recordingEnabled}
+              onChange={(event) => toggleRecording(event.target.checked)}
+            />
+            <span>Allow recording</span>
+          </label>
+        </div>
       </header>
 
       {state === "loading" ? <p className="hint">Loading guides&hellip;</p> : null}
       {state === "error" ? (
         <div className="error-card">
           <h2>Unable to load guides</h2>
-          {CLOUD_MODE ? (
-            <p>
-              Check the cloud API, or connect a workspace database in <Link to="/settings">Settings</Link>.
-            </p>
-          ) : (
-            <p>Check that the guide catalog is available at <code>/guides/index.json</code>.</p>
-          )}
+          <p>Check that the guide catalog is available at <code>/guides/index.json</code>, or import a guide YAML.</p>
         </div>
       ) : null}
-      {state === "ready" && releases.length === 0 ? <p className="hint">No releases are available.</p> : null}
+      {state === "ready" && releases.length === 0 ? (
+        <p className="hint">
+          No guides are available. <Link to="/editor">Import a recorded YAML guide</Link> to get started.
+        </p>
+      ) : null}
       <div className="guide-list">
         {releases.map(([release, releaseGuides]) => {
           const failing = releaseGuides.filter(

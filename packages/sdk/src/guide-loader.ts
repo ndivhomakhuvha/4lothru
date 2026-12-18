@@ -20,7 +20,8 @@ export type LoadGuideResult =
 export async function loadGuide(url: string): Promise<LoadGuideResult> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: "same-origin" });
+    // Imported guides are shared as data: URLs, which cannot carry credentials.
+    response = await fetch(url, url.startsWith("data:") ? undefined : { credentials: "same-origin" });
   } catch {
     return { success: false, kind: "network-error" };
   }

@@ -1,22 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
-import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
+import type { Guide, GuideStep, StepCondition, Target } from "@4lothru/guide-schema";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 export const CHECK_CONFIG_FILE = "4lothru.config.json";
-
-export interface CloudConfig {
-  apiUrl?: string;
-  application?: string;
-  release?: string;
-}
 
 export interface CheckConfig {
   application?: string;
   baseUrl?: string;
   guideBaseUrl?: string;
-  cloud?: CloudConfig;
 }
 
 export interface CheckOptions {
@@ -67,17 +60,6 @@ export function loadCheckConfig(cwd = process.cwd()): CheckConfig {
     application: typeof value.application === "string" ? value.application : undefined,
     baseUrl: typeof value.baseUrl === "string" ? value.baseUrl : undefined,
     guideBaseUrl: typeof value.guideBaseUrl === "string" ? value.guideBaseUrl : undefined,
-    cloud: parseCloudConfig(value.cloud),
-  };
-}
-
-function parseCloudConfig(value: unknown): CloudConfig | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const cloud = value as Record<string, unknown>;
-  return {
-    apiUrl: typeof cloud.apiUrl === "string" ? cloud.apiUrl : undefined,
-    application: typeof cloud.application === "string" ? cloud.application : undefined,
-    release: typeof cloud.release === "string" ? cloud.release : undefined,
   };
 }
 
@@ -135,6 +117,36 @@ async function waitForNextStep(
   }
 
   await page.getByText("4lothru Guide Complete").waitFor({ state: "visible", timeout });
+}
+
+async function waitForCondition(
+  page: Page,
+  condition: StepCondition,
+  stepTimeout: number | undefined,
+): Promise<boolean> {
+  const timeout = condition.timeoutMs ?? stepTimeout ?? 1500;
+  const started = Date.now();
+  while (Date.now() - started <= timeout) {
+    const presentOk =
+      !condition.present ||
+      (await targetLocator(page, condition.present)
+        .first()
+        .isVisible()
+        .catch(() => false));
+    if (!presentOk) {
+      await page.waitForTimeout(100);
+      continue;
+    }
+    const absentOk =
+      !condition.absent ||
+      !(await targetLocator(page, condition.absent)
+        .first()
+        .isVisible()
+        .catch(() => false));
+    if (absentOk) return true;
+    await page.waitForTimeout(100);
+  }
+  return false;
 }
 
 async function advance(
@@ -236,6 +248,10 @@ async function runGuide(
 
     for (const [index, step] of guide.steps.entries()) {
       stepId = step.id;
+      if (step.when) {
+        const met = await waitForCondition(page, step.when, "timeoutMs" in step ? step.timeoutMs : undefined);
+        if (!met) continue;
+      }
       await runStep(page, step, index, guide.steps.length, guide.steps[index + 1], options.timeout, options.baseUrl);
     }
 

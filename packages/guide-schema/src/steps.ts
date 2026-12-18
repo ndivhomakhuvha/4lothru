@@ -5,8 +5,37 @@ const id = z.string().min(1);
 const instruction = z.string().min(1);
 const autoAdvance = z.boolean().optional();
 
+/**
+ * A prerequisite condition for a step. Steps whose condition is not met are
+ * skipped automatically, which lets reusable login/setup base guides no-op when
+ * the tester is already signed in.
+ */
+export const StepConditionSchema = z
+  .object({
+    /** Run the step only when this target exists. */
+    present: TargetSchema.optional(),
+    /** Run the step only when this target does not exist. */
+    absent: TargetSchema.optional(),
+    /** How long to wait for the condition to become true. Defaults to 1500ms. */
+    timeoutMs: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((value) => Boolean(value.present || value.absent), {
+    message: "A step condition must specify present and/or absent.",
+  });
+export type StepCondition = z.infer<typeof StepConditionSchema>;
+
+const stepOptions = {
+  /** Per-step target/condition timeout in milliseconds. */
+  timeoutMs: z.number().int().positive().optional(),
+  /** Optional condition that skips the step when unmet. */
+  when: StepConditionSchema.optional(),
+  /** Marks prerequisite/setup work (e.g. login) rather than feature work. */
+  setup: z.boolean().optional(),
+};
+
 export const ClickStepSchema = z
-  .object({ id, action: z.literal("click"), target: TargetSchema, instruction, autoAdvance })
+  .object({ id, action: z.literal("click"), target: TargetSchema, instruction, autoAdvance, ...stepOptions })
   .strict();
 
 export const InputStepSchema = z
@@ -22,6 +51,7 @@ export const InputStepSchema = z
     exactValue: z.boolean().optional(),
     instruction,
     autoAdvance,
+    ...stepOptions,
   })
   .strict();
 
@@ -35,15 +65,16 @@ export const SelectStepSchema = z
     exactValue: z.boolean().optional(),
     instruction,
     autoAdvance,
+    ...stepOptions,
   })
   .strict();
 
 export const VerifyStepSchema = z
-  .object({ id, action: z.literal("verify"), target: TargetSchema, instruction })
+  .object({ id, action: z.literal("verify"), target: TargetSchema, instruction, ...stepOptions })
   .strict();
 
 export const NavigateStepSchema = z
-  .object({ id, action: z.literal("navigate"), url: z.string().min(1), instruction })
+  .object({ id, action: z.literal("navigate"), url: z.string().min(1), instruction, when: stepOptions.when, setup: stepOptions.setup })
   .strict();
 
 export const WaitStepSchema = z
@@ -52,6 +83,8 @@ export const WaitStepSchema = z
     action: z.literal("wait"),
     target: TargetSchema.optional(),
     timeoutMs: z.number().int().positive().optional(),
+    when: stepOptions.when,
+    setup: stepOptions.setup,
     instruction,
   })
   .strict();

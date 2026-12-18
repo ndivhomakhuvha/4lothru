@@ -16,6 +16,8 @@ export default defineConfig([
     format: ["iife"],
     globalName: "TrailSDK",
     target: "es2019",
+    platform: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
     dts: false,
     sourcemap: true,
     minify: true,

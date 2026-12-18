@@ -1,5 +1,5 @@
 import type { Plugin } from "vite";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { parseAuthorGuideYaml, resolveGuide, type AuthorGuide, type GuideCatalog
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GUIDES_ROOT = path.resolve(here, "../guides/releases");
+const SDK_GLOBAL_BUNDLE = path.resolve(here, "../packages/sdk/dist/index.global.js");
 
 async function loadCatalog(guidesRoot: string): Promise<GuideCatalogEntry[]> {
   if (!existsSync(guidesRoot)) return [];
@@ -38,6 +39,8 @@ async function loadCatalog(guidesRoot: string): Promise<GuideCatalogEntry[]> {
         startUrl: resolved.guide.start.url,
         status: resolved.guide.status,
         ...(resolved.guide.supersededBy ? { supersededBy: resolved.guide.supersededBy } : {}),
+        ...(resolved.guide.feature ? { feature: resolved.guide.feature } : {}),
+        ...(resolved.guide.ticket ? { ticket: resolved.guide.ticket } : {}),
       });
     }
   }
@@ -117,6 +120,43 @@ export function guideDevServerPlugin(guidesRoot: string = GUIDES_ROOT): Plugin {
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify(result.guide));
+      });
+    },
+  };
+}
+
+/**
+ * Serves the SDK's browser global bundle at `/sdk.global.js` and includes it in
+ * viewer builds. The record page uses it for the "inject the recorder into an
+ * app that does not load 4lothru yet" bookmarklet/console fallback.
+ */
+export function sdkGlobalPlugin(): Plugin {
+  return {
+    name: "trail-sdk-global",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.match(/^\/sdk\.global\.js(?:\?.*)?$/)) {
+          next();
+          return;
+        }
+        if (!existsSync(SDK_GLOBAL_BUNDLE)) {
+          res.statusCode = 404;
+          res.setHeader("Content-Type", "application/javascript");
+          res.end("// 4lothru SDK bundle has not been built yet.");
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.end(readFileSync(SDK_GLOBAL_BUNDLE));
+      });
+    },
+    generateBundle() {
+      if (!existsSync(SDK_GLOBAL_BUNDLE)) return;
+      this.emitFile({
+        type: "asset",
+        fileName: "sdk.global.js",
+        source: readFileSync(SDK_GLOBAL_BUNDLE),
       });
     },
   };

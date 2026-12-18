@@ -3,7 +3,7 @@ import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
 
 const VIEWER_URL = process.env.GUIDE_BASE_URL ?? "http://localhost:5173";
 const SUPPORTED_APP_ORIGINS = new Set(
-  (process.env.GUIDE_TARGET_ORIGINS ?? "http://localhost:3001,http://localhost:3002")
+  (process.env.GUIDE_TARGET_ORIGINS ?? "http://localhost:3001")
     .split(",")
     .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean),

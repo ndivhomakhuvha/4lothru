@@ -71,6 +71,8 @@ export function runBuild(options: BuildOptions = {}): void {
           startUrl: result.guide.start.url,
           status: result.guide.status,
           ...(result.guide.supersededBy ? { supersededBy: result.guide.supersededBy } : {}),
+          ...(result.guide.feature ? { feature: result.guide.feature } : {}),
+          ...(result.guide.ticket ? { ticket: result.guide.ticket } : {}),
         };
       }).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
       null,

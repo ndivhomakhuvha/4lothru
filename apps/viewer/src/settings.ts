@@ -4,14 +4,15 @@ export interface ViewerSettings {
   recordingEnabled: boolean;
 }
 
-const DEFAULT_SETTINGS: ViewerSettings = { recordingEnabled: false };
+// Evidence screenshots are captured by default; testers can opt out here.
+const DEFAULT_SETTINGS: ViewerSettings = { recordingEnabled: true };
 
 export function loadSettings(): ViewerSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<ViewerSettings>;
-    return { recordingEnabled: parsed.recordingEnabled === true };
+    return { recordingEnabled: parsed.recordingEnabled !== false };
   } catch {
     return DEFAULT_SETTINGS;
   }

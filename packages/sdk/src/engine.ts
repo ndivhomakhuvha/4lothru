@@ -1,11 +1,17 @@
-import type { Guide, GuideStep, Target } from "../../guide-schema/src/index.js";
+import type { Guide, GuideStep, StepCondition, Target } from "../../guide-schema/src/index.js";
 import { GuideState } from "./state.js";
 import { Overlay } from "./overlay.js";
-import { resolveTarget } from "./target-resolver.js";
+import { resolveTarget, type ResolveResult } from "./target-resolver.js";
 import { waitForElement } from "./dom-watcher.js";
 import { hasAcceptableValue, hasExactValue } from "./step-value.js";
 import { onLocationChange } from "./spa-router.js";
-import { saveCheckpoint, clearCheckpoint, clearActiveGuide } from "./session-storage.js";
+import {
+  saveCheckpoint,
+  clearCheckpoint,
+  clearActiveGuide,
+  loadHealedTarget,
+  saveHealedTarget,
+} from "./session-storage.js";
 import { RunReporter } from "./run-reporter.js";
 
 const DEFAULT_TARGET_TIMEOUT_MS = 10_000;
@@ -40,6 +46,8 @@ export class TrailEngine implements TrailHandle {
   private cancelWait: (() => void) | null = null;
   private cancelStepCompletion: (() => void) | null = null;
   private currentStepComplete = false;
+  private currentStepHealed: { healed?: boolean; healedTarget?: Record<string, unknown> } = {};
+  private lastResolution: ResolveResult | null = null;
   private destroyed = false;
 
   constructor(options: EngineOptions) {
@@ -71,7 +79,7 @@ export class TrailEngine implements TrailHandle {
   next(): void {
     if (this.destroyed || !this.currentStepComplete) return;
     this.cancelWait?.();
-    void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex);
+    void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex, this.currentStepHealed);
     if (this.state.isLast) {
       this.complete();
       return;
@@ -116,11 +124,10 @@ export class TrailEngine implements TrailHandle {
     void Promise.resolve(result).then((runId) => {
       if (returnToViewer && this.runViewerUrl) {
         const viewer = this.runViewerUrl.replace(/\/$/, "");
-        // Always return the tester to the viewer. If the run service was
-        // unavailable there is no run to open, so fall back to the guide page.
+        // Always return the tester to the viewer's evidence page for this guide.
         const destination = runId
-          ? `${viewer}/runs/${encodeURIComponent(runId)}`
-          : `${viewer}/g/${encodeURIComponent(this.release)}/${encodeURIComponent(this.guide.id)}`;
+          ? `${viewer}/g/${encodeURIComponent(this.release)}/${encodeURIComponent(this.guide.id)}/evidence?run=${encodeURIComponent(runId)}`
+          : `${viewer}/g/${encodeURIComponent(this.release)}/${encodeURIComponent(this.guide.id)}/evidence`;
         window.location.assign(destination);
         return;
       }
@@ -146,18 +153,132 @@ export class TrailEngine implements TrailHandle {
     });
   }
 
+  private resolveStepTarget(target: Target, step: GuideStep): ResolveResult {
+    // 1. Exact strategies always win so an up-to-date guide uses its declared target.
+    const exact = resolveTarget(target, { action: step.action, heal: false });
+    if (exact.element) return exact;
+
+    // 2. A previously healed locator is tried before fuzzy matching again.
+    const learned = loadHealedTarget(this.release, this.guide.id, step.id);
+    if (learned) {
+      const learnedResult = resolveTarget(learned, { action: step.action, heal: false });
+      if (learnedResult.element) {
+        return {
+          ...learnedResult,
+          healed: true,
+          healedTarget: learned,
+          attempts: [...exact.attempts, ...learnedResult.attempts],
+        };
+      }
+    }
+
+    // 3. Self-heal against changed copy/IDs/markup and remember the new target.
+    const healed = resolveTarget(target, { action: step.action, heal: true });
+    if (healed.element && healed.healed && healed.healedTarget) {
+      saveHealedTarget({
+        release: this.release,
+        guideId: this.guide.id,
+        stepId: step.id,
+        target: healed.healedTarget,
+      });
+    }
+    return healed;
+  }
+
   private activateCurrentStep(): void {
     if (this.destroyed) return;
     this.cancelWait?.();
     this.cancelStepCompletion?.();
     this.cancelStepCompletion = null;
     this.currentStepComplete = false;
+    this.currentStepHealed = {};
+    this.lastResolution = null;
     this.overlay.setFocusTarget(null);
     this.persist();
 
     const step = this.state.currentStep;
     this.reporter?.stepStarted(step, this.state.currentIndex);
 
+    if (step.when) {
+      this.overlay.renderLocating({
+        stepNumber: this.state.currentIndex + 1,
+        totalSteps: this.state.total,
+        title: this.guide.title,
+        instruction: step.instruction,
+      });
+      const { promise, cancel } = this.waitForCondition(step.when, step);
+      this.cancelWait = cancel;
+      promise.then((met) => {
+        if (this.destroyed) return;
+        if (!met) {
+          this.reporter?.stepSkipped(step, this.state.currentIndex, "Condition not met.");
+          this.advanceAfterSkip();
+          return;
+        }
+        this.activateStepBody(step);
+      });
+      return;
+    }
+
+    this.activateStepBody(step);
+  }
+
+  private advanceAfterSkip(): void {
+    if (this.state.isLast) {
+      this.complete();
+      return;
+    }
+    this.state.next();
+    this.activateCurrentStep();
+  }
+
+  private waitForCondition(
+    condition: StepCondition,
+    step: GuideStep,
+  ): { promise: Promise<boolean>; cancel: () => void } {
+    const stepTimeout = "timeoutMs" in step ? step.timeoutMs : undefined;
+    const timeoutMs = condition.timeoutMs ?? stepTimeout ?? 1500;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let resolvePromise!: (value: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => {
+      resolvePromise = resolve;
+    });
+
+    const cleanup = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      if (interval !== null) clearInterval(interval);
+      timer = null;
+      interval = null;
+    };
+
+    const settle = (value: boolean): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise(value);
+    };
+
+    const isMet = (): boolean => {
+      const presentOk = !condition.present || Boolean(resolveTarget(condition.present, { heal: false }).element);
+      if (!presentOk) return false;
+      const absentOk = !condition.absent || !resolveTarget(condition.absent, { heal: false }).element;
+      return absentOk;
+    };
+
+    if (isMet()) settle(true);
+    else {
+      interval = setInterval(() => {
+        if (isMet()) settle(true);
+      }, 100);
+      timer = setTimeout(() => settle(false), timeoutMs);
+    }
+
+    return { promise, cancel: () => settle(false) };
+  }
+
+  private activateStepBody(step: GuideStep): void {
     if (step.action === "navigate") {
       this.handleNavigateStep(step);
       return;
@@ -177,8 +298,16 @@ export class TrailEngine implements TrailHandle {
       instruction: step.instruction,
     });
 
-    const timeoutMs = step.action === "wait" ? step.timeoutMs ?? DEFAULT_TARGET_TIMEOUT_MS : DEFAULT_TARGET_TIMEOUT_MS;
-    const { promise, cancel } = waitForElement(() => resolveTarget(target).element, { timeoutMs });
+    const timeoutMs =
+      ("timeoutMs" in step ? step.timeoutMs : undefined) ?? DEFAULT_TARGET_TIMEOUT_MS;
+    const { promise, cancel } = waitForElement(
+      () => {
+        const resolution = this.resolveStepTarget(target, step);
+        this.lastResolution = resolution;
+        return resolution.element;
+      },
+      { timeoutMs },
+    );
     this.cancelWait = cancel;
 
     promise.then((result) => {
@@ -188,8 +317,16 @@ export class TrailEngine implements TrailHandle {
         this.renderMissingTarget(step, target);
         return;
       }
+      const resolution = this.lastResolution;
+      const healed = Boolean(resolution?.healed);
+      if (healed) {
+        this.currentStepHealed = {
+          healed: true,
+          healedTarget: resolution?.healedTarget as Record<string, unknown> | undefined,
+        };
+      }
       this.overlay.scrollToTarget(result.element);
-      this.renderReady(result.element, step);
+      this.renderReady(result.element, step, healed);
     });
   }
 
@@ -212,7 +349,7 @@ export class TrailEngine implements TrailHandle {
     window.location.assign(destination.toString());
   }
 
-  private renderReady(element: HTMLElement | null, step: GuideStep): void {
+  private renderReady(element: HTMLElement | null, step: GuideStep, healed = false): void {
     this.overlay.setFocusTarget(element);
     if (element) {
       this.overlay.spotlight.attachTo(element);
@@ -227,6 +364,7 @@ export class TrailEngine implements TrailHandle {
       canGoBack: !this.state.isFirst,
       canGoNext: this.watchStepCompletion(element, step),
       nextLabel: this.state.isLast ? "Finish" : "Next",
+      healingNotice: healed ? "Adapted to a recent UI change in this application." : undefined,
     });
   }
 

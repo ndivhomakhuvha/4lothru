@@ -58,6 +58,11 @@ const STYLES = `
 .tg-btn-primary:hover { background: #3f6ce0; }
 .tg-error .tg-title { color: #ff6b6b; }
 .tg-error-detail { font-size: 12px; color: #9aa1b5; margin: -8px 0 16px; }
+.tg-healing-note {
+  margin: -8px 0 14px; padding: 7px 9px; border-radius: 7px;
+  background: rgba(255, 196, 87, 0.12); border: 1px solid rgba(255, 196, 87, 0.3);
+  color: #ffd88a; font-size: 12px; line-height: 1.35;
+}
 `;
 
 function injectStyles(): void {
@@ -76,6 +81,7 @@ export interface StepViewModel {
   canGoBack: boolean;
   canGoNext: boolean;
   nextLabel: string;
+  healingNotice?: string;
 }
 
 export interface ErrorViewModel {
@@ -214,6 +220,7 @@ export class Overlay {
       <div class="tg-progress-bar"><div class="tg-progress-fill" style="width:${progressPct}%"></div></div>
       <h2 class="tg-title"></h2>
       <p class="tg-instruction"></p>
+      ${model.healingNotice ? '<p class="tg-healing-note"></p>' : ""}
       <div class="tg-panel-footer">
         <button type="button" class="tg-btn tg-back-btn">Back</button>
         <button type="button" class="tg-btn tg-btn-primary tg-next-btn"></button>
@@ -222,6 +229,9 @@ export class Overlay {
 
     this.panel.querySelector(".tg-title")!.textContent = model.title;
     this.panel.querySelector(".tg-instruction")!.textContent = model.instruction;
+    if (model.healingNotice) {
+      this.panel.querySelector(".tg-healing-note")!.textContent = model.healingNotice;
+    }
 
     const backBtn = this.panel.querySelector<HTMLButtonElement>(".tg-back-btn")!;
     backBtn.disabled = !model.canGoBack;

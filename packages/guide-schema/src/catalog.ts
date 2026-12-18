@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { GuideReplacementSchema, GuideStatusSchema } from "./guide.js";
+import { GuideTicketSchema } from "./ticket.js";
 
-/** Storage-neutral summary fields used by the viewer and future catalog APIs. */
+/** Storage-neutral summary fields used by the viewer catalog. */
 export const GuideCatalogEntrySchema = z
   .object({
     id: z.string().min(1),
@@ -13,9 +14,12 @@ export const GuideCatalogEntrySchema = z
     /** Defaults to active so catalogs built before lifecycle metadata still load. */
     status: GuideStatusSchema.default("active"),
     supersededBy: GuideReplacementSchema.optional(),
-    /** Hosted workspaces may restrict a guide to its creator and admins. */
-    visibility: z.enum(["workspace", "private"]).optional(),
-    createdBy: z.string().optional(),
+    /** Feature name used to group recorded evidence. */
+    feature: z.string().min(1).optional(),
+    /** Optional link to the ticket this guide verifies. */
+    ticket: GuideTicketSchema.optional(),
+    /** True for guides imported/recorded in the viewer's local browser library. */
+    local: z.boolean().optional(),
   })
   .strict();
 
