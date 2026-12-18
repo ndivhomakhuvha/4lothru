@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "@4lothru/cli",
+    "@4lothru/demo-app",
+    "@4lothru/guide-schema",
+    "@4lothru/sdk",
+    "@4lothru/viewer"
+  ],
+  "commit": false,
+  "linked": [],
+  "fixed": []
+}

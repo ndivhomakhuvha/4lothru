@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import html2canvas from "html2canvas-pro";
+import type { GuideStep } from "../../guide-schema/src/index.js";
+import { RunReporter } from "./run-reporter.js";
+import { getEvidenceRun, resetMemoryEvidenceStore } from "./evidence-store.js";
+
+vi.mock("html2canvas-pro", () => ({ default: vi.fn() }));
+
+const step = { id: "verify-farm" } as GuideStep;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+describe("RunReporter", () => {
+  beforeEach(() => {
+    resetMemoryEvidenceStore();
+    vi.mocked(html2canvas).mockResolvedValue({
+      toDataURL: () => "data:image/jpeg;base64,abc",
+    } as unknown as HTMLCanvasElement);
+  });
+
+  afterEach(() => {
+    vi.mocked(html2canvas).mockReset();
+  });
+
+  it("captures a screenshot before marking the run complete", async () => {
+    const canvas = deferred<HTMLCanvasElement>();
+    vi.mocked(html2canvas).mockReturnValue(canvas.promise as ReturnType<typeof html2canvas>);
+
+    const reporter = new RunReporter({
+      guideId: "create-farm",
+      release: "2026.06.12",
+      totalSteps: 1,
+      recordingEnabled: true,
+      evidenceEnabled: true,
+    });
+
+    const passing = reporter.stepPassed(step, 0);
+    const completion = reporter.completed();
+
+    await vi.waitFor(() => expect(html2canvas).toHaveBeenCalled());
+    canvas.resolve({ toDataURL: () => "data:image/jpeg;base64,abc" } as HTMLCanvasElement);
+    await Promise.all([passing, completion]);
+
+    const saved = await getEvidenceRun(reporter.getRunId());
+    expect(saved?.status).toBe("passed");
+    expect(saved?.steps[0]).toMatchObject({
+      stepId: "verify-farm",
+      status: "passed",
+      screenshot: "data:image/jpeg;base64,abc",
+    });
+  });
+
+  it("stores feature, ticket, and self-healed step details locally", async () => {
+    const reporter = new RunReporter({
+      guideId: "PAY-1245",
+      release: "2026.08.26",
+      totalSteps: 1,
+      recordingEnabled: true,
+      evidenceEnabled: true,
+      title: "Create a Payment",
+      feature: "Payments",
+      ticket: { id: "PAY-1245", url: "https://jira.example.com/browse/PAY-1245" },
+    });
+
+    await reporter.stepPassed(step, 0, { healed: true, healedTarget: { label: "Payment amount" } });
+    await reporter.completed();
+
+    const saved = await getEvidenceRun(reporter.getRunId());
+    expect(saved).toMatchObject({
+      feature: "Payments",
+      ticket: { url: "https://jira.example.com/browse/PAY-1245" },
+      status: "passed",
+    });
+    expect(saved?.steps[0]).toMatchObject({
+      healed: true,
+      healedTarget: { label: "Payment amount" },
+    });
+  });
+
+  it("skips screenshots when evidence capture is disabled", async () => {
+    const reporter = new RunReporter({
+      guideId: "create-farm",
+      release: "2026.06.12",
+      totalSteps: 1,
+      recordingEnabled: false,
+      evidenceEnabled: false,
+    });
+
+    await reporter.stepPassed(step, 0);
+    await reporter.completed();
+
+    expect(html2canvas).not.toHaveBeenCalled();
+    const saved = await getEvidenceRun(reporter.getRunId());
+    expect(saved?.steps[0]?.screenshot).toBeUndefined();
+  });
+});

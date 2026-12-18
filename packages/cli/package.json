@@ -1,0 +1,38 @@
+{
+  "name": "@4lothru/cli",
+  "version": "0.1.2",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ndivhomakhuvha/4lothru.git"
+  },
+  "type": "module",
+  "bin": {
+    "trail": "./bin/trail.js"
+  },
+  "files": [
+    "bin",
+    "src/cli.ts",
+    "src/build.ts",
+    "src/check.ts",
+    "src/import.ts",
+    "src/init.ts",
+    "src/preview.ts",
+    "src/validate.ts"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@4lothru/guide-schema": "workspace:*",
+    "commander": "^12.1.0",
+    "tsx": "^4.19.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.47.2",
+    "@types/node": "^20.14.15",
+    "typescript": "^5.5.4"
+  }
+}

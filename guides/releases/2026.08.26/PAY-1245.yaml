@@ -1,0 +1,15 @@
+id: PAY-1245
+title: Create a Payment
+application: demo-bank
+release: 2026.08.26
+feature: Payments
+ticket:
+  id: PAY-1245
+  url: https://jira.example.com/browse/PAY-1245
+  system: jira
+extends: PAY-PAYMENT-SUBMISSION
+
+start:
+  url: http://localhost:3001/payments/new
+
+steps: []
