@@ -210,7 +210,8 @@ export class RunReporter {
         useCORS: true,
         logging: false,
         // Evidence should show the application state, not the guide overlay.
-        ignoreElements: (element) => element.classList?.contains("tg-root") ?? false,
+        ignoreElements: (element) =>
+          element.classList?.contains("tg-root") || element.classList?.contains("tg-viewer-root") || false,
       });
       return canvas.toDataURL("image/jpeg", 0.72);
     } catch (error) {
