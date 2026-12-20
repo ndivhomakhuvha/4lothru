@@ -1,16 +1,22 @@
 import { expect, test, type AriaRole, type Locator, type Page } from "@playwright/test";
 import type { Guide, GuideStep, Target } from "@4lothru/guide-schema";
 
-const VIEWER_URL = process.env.GUIDE_BASE_URL ?? "http://localhost:5173";
+// GitHub Actions exports unset workflow variables as empty strings, so treat
+// both undefined and blank values as "use the local default".
+function envOrDefault(name: string, fallback: string): string {
+  return process.env[name]?.trim() || fallback;
+}
+
+const VIEWER_URL = envOrDefault("GUIDE_BASE_URL", "http://localhost:5173").replace(/\/$/, "");
 const SUPPORTED_APP_ORIGINS = new Set(
-  (process.env.GUIDE_TARGET_ORIGINS ?? "http://localhost:3001")
+  envOrDefault("GUIDE_TARGET_ORIGINS", "http://localhost:3001")
     .split(",")
     .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean),
 );
-const APPLICATION_FILTER = process.env.GUIDE_APPLICATION ?? "";
-const RELEASE_FILTER = process.env.GUIDE_RELEASE ?? "";
-const GUIDE_FILTER = process.env.GUIDE_ID ?? "";
+const APPLICATION_FILTER = envOrDefault("GUIDE_APPLICATION", "");
+const RELEASE_FILTER = envOrDefault("GUIDE_RELEASE", "");
+const GUIDE_FILTER = envOrDefault("GUIDE_ID", "");
 
 function targetLocator(page: Page, target: Target): Locator {
   if (target.testId) return page.getByTestId(target.testId);
