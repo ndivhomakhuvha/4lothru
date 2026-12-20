@@ -46,6 +46,9 @@ export class TrailEngine implements TrailHandle {
   private cancelWait: (() => void) | null = null;
   private cancelStepCompletion: (() => void) | null = null;
   private currentStepComplete = false;
+  private currentStepReported = false;
+  private advancing = false;
+  private currentTarget: HTMLElement | null = null;
   private currentStepHealed: { healed?: boolean; healedTarget?: Record<string, unknown> } = {};
   private lastResolution: ResolveResult | null = null;
   private destroyed = false;
@@ -77,15 +80,36 @@ export class TrailEngine implements TrailHandle {
   }
 
   next(): void {
-    if (this.destroyed || !this.currentStepComplete) return;
+    if (this.destroyed || !this.currentStepComplete || this.advancing) return;
     this.cancelWait?.();
-    void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex, this.currentStepHealed);
+    this.currentStepReported = true;
+    const fromIndex = this.state.currentIndex;
+    const reporting = this.reporter?.stepPassed(this.state.currentStep, fromIndex, {
+      ...this.currentStepHealed,
+      screenshotTarget: this.currentTarget,
+    });
     if (this.state.isLast) {
       this.complete();
       return;
     }
-    this.state.next();
-    this.activateCurrentStep();
+    this.advancing = true;
+    const advance = (): void => {
+      if (
+        this.destroyed ||
+        !this.advancing ||
+        this.state.currentIndex !== fromIndex ||
+        this.state.currentIndex >= this.state.total - 1
+      ) {
+        return;
+      }
+      this.advancing = false;
+      this.state.next();
+      this.activateCurrentStep();
+    };
+    // Wait for the screenshot before advancing so later steps/app state cannot
+    // overwrite the evidence captured for this step.
+    if (reporting) void reporting.then(advance);
+    else advance();
   }
 
   back(): void {
@@ -117,6 +141,13 @@ export class TrailEngine implements TrailHandle {
 
   private teardown(returnToViewer: boolean): void {
     if (this.destroyed) return;
+    if (this.currentStepComplete && !this.currentStepReported) {
+      this.currentStepReported = true;
+      void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex, {
+        ...this.currentStepHealed,
+        screenshotTarget: this.currentTarget,
+      });
+    }
     clearCheckpoint();
     clearActiveGuide();
     const result = this.completedRun ? this.reporter?.flush() : this.reporter?.exited();
@@ -191,6 +222,9 @@ export class TrailEngine implements TrailHandle {
     this.cancelStepCompletion?.();
     this.cancelStepCompletion = null;
     this.currentStepComplete = false;
+    this.currentStepReported = false;
+    this.advancing = false;
+    this.currentTarget = null;
     this.currentStepHealed = {};
     this.lastResolution = null;
     this.overlay.setFocusTarget(null);
@@ -350,6 +384,7 @@ export class TrailEngine implements TrailHandle {
   }
 
   private renderReady(element: HTMLElement | null, step: GuideStep, healed = false): void {
+    this.currentTarget = element;
     this.overlay.setFocusTarget(element);
     if (element) {
       this.overlay.spotlight.attachTo(element);

@@ -1,6 +1,11 @@
 import html2canvas from "html2canvas-pro";
 import type { EvidenceRun, EvidenceStep, GuideStep, GuideTicket } from "../../guide-schema/src/index.js";
 import { saveEvidenceRun } from "./evidence-store.js";
+import {
+  createScreenshotAnnotation,
+  drawScreenshotAnnotation,
+  type ScreenshotAnnotation,
+} from "./screenshot-annotation.js";
 
 export interface RunReporterOptions {
   guideId: string;
@@ -20,6 +25,8 @@ export interface RunReporterOptions {
 export interface StepPassDetails {
   healed?: boolean;
   healedTarget?: Record<string, unknown>;
+  /** Target element to annotate on the captured screenshot only. */
+  screenshotTarget?: HTMLElement | null;
 }
 
 function createRunId(): string {
@@ -80,8 +87,9 @@ export class RunReporter {
   }
 
   stepPassed(step: GuideStep, stepIndex: number, details: StepPassDetails = {}): Promise<void> {
+    const annotation = createScreenshotAnnotation(details.screenshotTarget, step);
     return this.enqueue(async () => {
-      const screenshot = await this.captureScreenshot();
+      const screenshot = await this.captureScreenshot(annotation);
       const entry = this.stepEntry(step, stepIndex);
       entry.status = "passed";
       entry.screenshot = screenshot;
@@ -133,7 +141,19 @@ export class RunReporter {
 
   exited(): Promise<string> {
     return this.enqueue(async () => {
-      if (this.run.status === "running") this.run.status = "failed";
+      if (this.run.status === "running") {
+        const accountedSteps = new Set(
+          this.run.steps
+            .filter((entry) => entry.status === "passed" || entry.status === "skipped")
+            .map((entry) => entry.stepIndex),
+        );
+        const allPassed =
+          this.run.totalSteps !== undefined && this.run.totalSteps > 0
+            ? accountedSteps.size >= this.run.totalSteps
+            : this.run.steps.length > 0 &&
+              this.run.steps.every((entry) => entry.status === "passed" || entry.status === "skipped");
+        this.run.status = allPassed ? "passed" : "failed";
+      }
       this.run.completedAt ??= new Date().toISOString();
       await this.publish();
     }).then(() => this.run.id);
@@ -203,7 +223,7 @@ export class RunReporter {
     }
   }
 
-  private async captureScreenshot(): Promise<string | undefined> {
+  private async captureScreenshot(annotation?: ScreenshotAnnotation | null): Promise<string | undefined> {
     if (!(this.options.evidenceEnabled ?? true) && !this.options.recordingEnabled) return undefined;
     try {
       const canvas = await html2canvas(document.body, {
@@ -212,6 +232,7 @@ export class RunReporter {
         // Evidence should show the application state, not the guide overlay.
         ignoreElements: (element) => element.classList?.contains("tg-root") ?? false,
       });
+      if (annotation) drawScreenshotAnnotation(canvas, annotation);
       return canvas.toDataURL("image/jpeg", 0.72);
     } catch (error) {
       console.warn("4lothru could not capture a screenshot.", error);

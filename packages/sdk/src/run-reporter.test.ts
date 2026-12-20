@@ -99,4 +99,50 @@ describe("RunReporter", () => {
     const saved = await getEvidenceRun(reporter.getRunId());
     expect(saved?.steps[0]?.screenshot).toBeUndefined();
   });
+
+  it("marks the run passed when exiting after the final completed step", async () => {
+    const reporter = new RunReporter({
+      guideId: "create-farm",
+      release: "2026.06.12",
+      totalSteps: 1,
+      recordingEnabled: true,
+      evidenceEnabled: true,
+    });
+
+    await reporter.stepPassed(step, 0);
+    await reporter.exited();
+
+    const saved = await getEvidenceRun(reporter.getRunId());
+    expect(saved?.status).toBe("passed");
+    expect(saved?.steps[0]?.screenshot).toBe("data:image/jpeg;base64,abc");
+  });
+
+  it("captures target annotation geometry synchronously when a step passes", async () => {
+    const target = document.createElement("button");
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({
+      left: 10,
+      top: 20,
+      width: 100,
+      height: 30,
+      right: 110,
+      bottom: 50,
+      x: 10,
+      y: 20,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const reporter = new RunReporter({
+      guideId: "create-farm",
+      release: "2026.06.12",
+      totalSteps: 1,
+      recordingEnabled: true,
+      evidenceEnabled: true,
+    });
+
+    await reporter.stepPassed({ id: "go", action: "click" } as GuideStep, 0, { screenshotTarget: target });
+    await reporter.completed();
+
+    expect(html2canvas).toHaveBeenCalled();
+    const saved = await getEvidenceRun(reporter.getRunId());
+    expect(saved?.steps[0]?.screenshot).toBe("data:image/jpeg;base64,abc");
+  });
 });

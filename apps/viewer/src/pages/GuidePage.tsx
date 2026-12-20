@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { parseGuideJson, type Guide, type GuideTicket, type GuideValidationIssue } from "@4lothru/guide-schema";
+import {
+  parseGuideJson,
+  type EvidenceRun,
+  type Guide,
+  type GuideTicket,
+  type GuideValidationIssue,
+} from "@4lothru/guide-schema";
 import { healthDetail, healthKey, loadGuideHealth, type GuideHealth } from "../health";
 import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
 import { getLocalGuide, guideDataUrl, loadTicketLink } from "../library";
+import { listEvidenceRuns, mergeEvidenceRuns } from "../evidence";
+import { loadSharedEvidenceRuns } from "../shared-evidence";
+import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 
 type LoadState = "loading" | "found" | "not-found" | "network-error" | "server-error" | "invalid";
 
@@ -15,15 +24,45 @@ export default function GuidePage() {
   const [guide, setGuide] = useState<Guide | null>(null);
   const [issues, setIssues] = useState<GuideValidationIssue[]>([]);
   const [health, setHealth] = useState<GuideHealth | undefined>();
+  const [runs, setRuns] = useState<EvidenceRun[]>([]);
   const [starting, setStarting] = useState(false);
   const [opened, setOpened] = useState(false);
   const [ticket, setTicket] = useState<GuideTicket | undefined>();
+  const [editingRunId, setEditingRunId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [runError, setRunError] = useState("");
 
   useEffect(() => {
-    void loadGuideHealth().then((entries) => {
-      const key = healthKey(release ?? "", guideId ?? "");
-      setHealth(entries.find((entry) => healthKey(entry.release, entry.guideId) === key));
-    });
+    let cancelled = false;
+    const refreshHealth = () =>
+      void loadGuideHealth().then((entries) => {
+        if (cancelled) return;
+        const key = healthKey(release ?? "", guideId ?? "");
+        setHealth(entries.find((entry) => healthKey(entry.release, entry.guideId) === key));
+      });
+    const refreshRuns = () => {
+      if (!release || !guideId) {
+        setRuns([]);
+        return;
+      }
+      void Promise.all([
+        listEvidenceRuns({ release, guideId }),
+        loadSharedEvidenceRuns({ release, guideId }).catch(() => []),
+      ]).then(([local, shared]) => {
+        if (!cancelled) setRuns(mergeEvidenceRuns(local, shared));
+      });
+    };
+    const refresh = () => {
+      refreshHealth();
+      refreshRuns();
+    };
+    refreshHealth();
+    refreshRuns();
+    window.addEventListener("4lothru:evidence-updated", refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("4lothru:evidence-updated", refresh);
+    };
   }, [release, guideId]);
 
   useEffect(() => {
@@ -80,6 +119,33 @@ export default function GuidePage() {
       cancelled = true;
     };
   }, [release, guideId]);
+
+  function startRename(run: EvidenceRun): void {
+    setRunError("");
+    setEditingRunId(run.id);
+    setDraftTitle(run.title ?? "");
+  }
+
+  async function saveRename(run: EvidenceRun): Promise<void> {
+    setRunError("");
+    try {
+      await renameEvidenceRun(run, draftTitle);
+      setEditingRunId(null);
+    } catch (cause) {
+      setRunError(cause instanceof Error ? cause.message : "Could not rename this run.");
+    }
+  }
+
+  async function deleteRun(run: EvidenceRun): Promise<void> {
+    if (!window.confirm("Delete this run and its evidence?")) return;
+    setRunError("");
+    try {
+      await removeEvidenceRun(run);
+      if (editingRunId === run.id) setEditingRunId(null);
+    } catch (cause) {
+      setRunError(cause instanceof Error ? cause.message : "Could not delete this run.");
+    }
+  }
 
   function handleStart() {
     if (!guide || !release) return;
@@ -190,6 +256,81 @@ export default function GuidePage() {
         <GuideHealthBadge health={health} />
         <span className="hint">{healthDetail(health)}</span>
       </div>
+      <section className="run-history">
+        <h2>Runs ({runs.length})</h2>
+        {runError ? <p className="form-error">{runError}</p> : null}
+        {runs.length === 0 ? (
+          <p className="hint">No runs recorded for this guide yet.</p>
+        ) : (
+          <ul className="run-history-list">
+            {runs.map((run) => {
+              const screenshots = run.steps.filter((step) => step.screenshot).length;
+              const passedSteps = run.steps.filter((step) => step.status === "passed").length;
+              const editing = editingRunId === run.id;
+              return (
+                <li className="run-history-item" key={run.id}>
+                  {editing ? (
+                    <form
+                      className="run-rename-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveRename(run);
+                      }}
+                    >
+                      <input
+                        value={draftTitle}
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                        placeholder={run.guideId}
+                        aria-label="Run name"
+                        autoFocus
+                      />
+                      <button type="submit" className="btn btn-secondary">
+                        Save
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setEditingRunId(null)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="run-history-main">
+                      <strong>{run.title ?? run.guideId}</strong>
+                      <div>
+                        <span
+                          className={`health-badge ${run.status === "passed" ? "health-passed" : run.status === "running" ? "health-running" : "health-failed"}`}
+                        >
+                          {run.status === "passed" ? "Passed" : run.status === "running" ? "In progress" : "Failed"}
+                        </span>{" "}
+                        <span>{new Date(run.startedAt).toLocaleString()}</span>
+                        <span className="hint">
+                          {" "}
+                          · {passedSteps}/{run.steps.length} steps · {screenshots} screenshot(s)
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <div className="run-history-actions">
+                    <Link to={`/g/${release}/${guideId}/evidence?run=${encodeURIComponent(run.id)}`}>
+                      View evidence
+                    </Link>
+                    {!editing ? (
+                      <button type="button" className="run-action-button" onClick={() => startRename(run)}>
+                        Rename
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="run-action-button run-action-danger"
+                      onClick={() => void deleteRun(run)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       <div className="detail-links">
         <Link className="back-link" to={`/g/${release}/${guideId}/evidence`}>View evidence &amp; screenshots</Link>
         <Link className="back-link" to={`/editor/${encodeURIComponent(release ?? "")}/${encodeURIComponent(guideId ?? "")}`}>

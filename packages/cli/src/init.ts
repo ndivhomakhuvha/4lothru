@@ -2,6 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { CHECK_CONFIG_FILE, loadCheckConfig } from "./check.js";
+import { instrumentFrameworkEntry } from "./instrument.js";
+
+export { detectFrameworkEntries, instrumentFrameworkEntry, instrumentSource } from "./instrument.js";
+export type { FrameworkName, InstrumentedFile, InstrumentResult } from "./instrument.js";
 
 export type PackageManager = "npm" | "pnpm" | "yarn";
 
@@ -280,6 +284,11 @@ export function writeInitFiles(answers: InitAnswers, cwd = process.cwd(), option
   }
 
   updatePackageJson(cwd, answers);
+
+  const instrumentation = instrumentFrameworkEntry(cwd);
+  for (const file of instrumentation.files) {
+    if (file.changed) written.push(file.file);
+  }
   return written;
 }
 
@@ -287,6 +296,21 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
   const cwd = options.cwd ?? process.cwd();
   const defaults = defaultAnswers(cwd);
   const configExists = existsSync(path.join(cwd, CHECK_CONFIG_FILE));
+
+  if (options.fromInstall) {
+    const instrumentation = instrumentFrameworkEntry(cwd);
+    for (const file of instrumentation.files) {
+      if (file.changed) console.log(`✓ Added Trail.init() to ${path.relative(cwd, file.file)}`);
+    }
+    if (instrumentation.files.length === 0) {
+      console.log(
+        '4lothru installed. Could not detect a React or Angular entry file; add `import { Trail } from "4lothru";` and `void Trail.init();` to your app entry.',
+      );
+    }
+    const isCi = Boolean(process.env.CI) || Boolean(process.env.CONTINUOUS_INTEGRATION);
+    const interactive = Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && !isCi;
+    if (!interactive || configExists) return null;
+  }
 
   if (options.yes) {
     const answers = { ...defaults };

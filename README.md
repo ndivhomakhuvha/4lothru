@@ -34,12 +34,11 @@ The guide starts at the page where you clicked **Start recording**.
 
 The floating bar comes from the 4lothru SDK. If it doesn’t appear, the viewer shows **Recorder not detected**.
 
-- **Option A:** add the SDK to your app:
-  ```ts
-  import { Trail } from "4lothru";
-
-  Trail.init();
+- **Option A:** install the SDK. The install automatically adds `import { Trail } from "4lothru";` and `void Trail.init();` to your app’s entry file for React (Vite/CRA) and Angular:
+  ```bash
+  npm install 4lothru
   ```
+  If your entry file is not detected automatically, add those two lines to it yourself.
 - **Option B:** click **Copy recorder script** in the viewer, paste it into the app tab’s DevTools console, and press Enter. Or drag the bookmarklet to your bookmarks bar and click it on the app tab. This starts the same recorder without editing the app.
 
 ## Share a recorded guide
@@ -140,14 +139,16 @@ If the tester is already logged in, steps with an unmet `when` condition are mar
 
 ## Evidence and tickets
 
-When a guide runs from the viewer, every completed step captures a screenshot automatically.
+When a guide runs from the viewer, every completed step captures a screenshot automatically. Captured screenshots include a red arrow, dashed target outline, and action/value label (for example `Input: 1000` or `Click here`) pointing at the step target; this annotation is added only to the evidence image, not the live application. The last step is also captured when you exit after completing it, even if you press Exit instead of Finish.
 
 - View evidence on the guide page or at `/evidence`.
+- Each guide page lists every recorded run, with its status, timestamp, step count, screenshot count, and a link to that run’s evidence. Locally shared runs are included alongside browser-local runs. Runs can be renamed or deleted with their evidence from the guide page, evidence page, or shared evidence page.
 - Each run is grouped by guide/feature and includes the linked ticket.
 - Attach or change a ticket link directly in the viewer.
 - View/download screenshots, copy an evidence link, download a self-contained HTML report, or export/import JSON evidence bundles.
+- Click **Share all runs** to write every displayed run to `evidence/<release>/<guideId>/<runId>.json` and copy a `/shared-evidence/<release>/<guideId>` link that shows all shared runs and their screenshots together. Use **Share run** on a single run for a one-run link. The link works for anyone who can reach the running viewer server (or a static deployment that includes the exported `shared-evidence/` files). Set `FOUR_LOTHRU_SHARED_EVIDENCE_DIR` to use another folder.
 
-Evidence is stored locally in the browser (IndexedDB). Nothing is uploaded.
+Evidence is stored locally in the browser (IndexedDB) until you share or export it. Nothing is uploaded to a cloud service. Shared links depend on the viewer server or exported files being available.
 
 ## Self-healing guides
 

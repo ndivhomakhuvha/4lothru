@@ -71,12 +71,28 @@ in the overlay and are recorded in evidence. Learnings are stored in browser
 - `packages/sdk/src/run-reporter.ts` captures per-step screenshots with
   `html2canvas-pro` (excluding the overlay), stores runs locally in IndexedDB
   (`4lothru-evidence`), and streams them to the viewer via `postMessage` when
-  opened from the viewer.
+  opened from the viewer. Screenshots are captured before advancing to the next
+  step, include an arrow/outline/label annotation pointing at the target (drawn
+  on the canvas only), and exiting after completing the final step captures that
+  last step and marks the run passed.
 - The viewer stores received runs in its own IndexedDB, shows them on
   `/g/<release>/<id>/evidence` and `/evidence`, supports ticket linking,
   evidence link copying, individual screenshot downloads, self-contained HTML
   reports, JSON bundle export/import, and deletion.
-- Guide health on the release pages is computed from local evidence runs.
+- **Share all runs** / **Share run** posts runs to the viewer server middleware,
+  which writes them to `evidence/<release>/<guideId>/<runId>.json` (or
+  `FOUR_LOTHRU_SHARED_EVIDENCE_DIR`) and copies a `/shared-evidence/...` link.
+  Collection links (`/shared-evidence/<release>/<guideId>`) list every shared
+  run for that guide newest-first from `index.json`; per-run links still open
+  one run. The viewer route renders shared runs read-only and can save them into
+  the recipient’s browser evidence. Builds emit existing shared files and index
+  assets under `shared-evidence/`.
+- Guide health and the run history on guide pages merge local evidence runs
+  with locally shared evidence files. Each run appears individually with status,
+  timestamp, step/screenshot counts, and a link to its evidence. Runs can be
+  renamed or deleted (with screenshots) from the guide, evidence, and shared
+  evidence pages; shared files are updated/deleted through PUT/DELETE middleware
+  endpoints.
 
 ### Viewer
 
