@@ -74,4 +74,91 @@ describe("startRecording", () => {
     document.querySelector("button")!.click();
     expect(handle.recording.steps).toHaveLength(0);
   });
+
+  it("captures clicks on SVG icons nested inside buttons", () => {
+    document.body.innerHTML = `
+      <button data-testid="icon-action" aria-label="Add animal">
+        <browz-icon><svg><path d="M0 0"></path></svg></browz-icon>
+      </button>
+    `;
+    const handle = startRecording({
+      id: "RECORDED",
+      title: "Recorded",
+      application: "browz",
+      release: "2026.08.26",
+    });
+
+    const path = document.querySelector("path")!;
+    path.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+    expect(handle.recording.steps).toHaveLength(1);
+    expect(handle.recording.steps[0]).toMatchObject({
+      action: "click",
+      target: { testId: "icon-action" },
+    });
+    handle.stop();
+  });
+
+  it("captures clicks on custom role=button elements and their children", () => {
+    document.body.innerHTML = `
+      <div role="button" aria-label="Open menu"><span>Menu</span></div>
+    `;
+    const handle = startRecording({
+      id: "RECORDED",
+      title: "Recorded",
+      application: "browz",
+      release: "2026.08.26",
+    });
+
+    document.querySelector("span")!.click();
+
+    expect(handle.recording.steps).toHaveLength(1);
+    expect(handle.recording.steps[0]).toMatchObject({
+      action: "click",
+      target: { role: "button" },
+    });
+    handle.stop();
+  });
+
+  it("captures clicks on non-semantic click targets instead of dropping them", () => {
+    document.body.innerHTML = `<div class="card"><span>Open details</span></div>`;
+    const handle = startRecording({
+      id: "RECORDED",
+      title: "Recorded",
+      application: "browz",
+      release: "2026.08.26",
+    });
+
+    document.querySelector("span")!.click();
+
+    expect(handle.recording.steps).toHaveLength(1);
+    expect(handle.recording.steps[0]).toMatchObject({
+      action: "click",
+      target: { text: "Open details" },
+    });
+    handle.stop();
+  });
+
+  it("ignores recorder toolbar clicks and does not add a click step for inputs", () => {
+    document.body.innerHTML = `
+      <div class="tg-recorder-bar" data-trail-recorder-ignore>
+        <button><span>Stop</span></button>
+      </div>
+      <input aria-label="Amount" />
+    `;
+    const handle = startRecording({
+      id: "RECORDED",
+      title: "Recorded",
+      application: "browz",
+      release: "2026.08.26",
+    });
+
+    document.querySelector(".tg-recorder-bar span")!.dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+    document.querySelector("input")!.click();
+
+    expect(handle.recording.steps).toHaveLength(0);
+    handle.stop();
+  });
 });
