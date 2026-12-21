@@ -10,7 +10,31 @@ Guides are YAML files that run inside your application. Testers can launch a gui
 npm install 4lothru
 ```
 
-The install automatically adds `import { Trail } from "4lothru";` and `void Trail.init();` to your app’s entry file — `src/main.tsx` for Vite React, `src/index.tsx` for Create React App, and `src/main.ts` for Angular:
+`npm install 4lothru` installs the latest published version. To upgrade an existing project whose `package.json` still has an older `^0.x` range, run:
+
+```bash
+npm install 4lothru@latest
+```
+
+To install a specific version, use `npm install 4lothru@<version>` (for example `npm install 4lothru@0.5.2`).
+
+Newer npm versions block dependency install scripts by default and show a warning that `4lothru`'s `postinstall` was not run. Either approve the single package and rebuild it, or run setup once explicitly:
+
+```bash
+npm install-scripts approve 4lothru
+npm rebuild 4lothru
+# or run setup directly:
+npx 4lothru init --yes
+```
+
+`npx 4lothru init` performs all automatic setup even when install scripts are blocked and records `"allowScripts": { "4lothru": true }` in `package.json` so future installs/upgrades run the hook automatically.
+
+The install/init step automatically configures the app:
+
+- adds `import { Trail } from "4lothru";` and `void Trail.init();` to your app’s entry file — `src/main.tsx` for Vite React, `src/index.tsx` for Create React App, and `src/main.ts` for Angular;
+- adds a public `/4lothru` route to Angular route tables so wildcard or auth fallback routes do not redirect the viewer;
+- publishes any existing built guides from `dist/` into `public/guides/` so `/guides/index.json` is served immediately;
+- clears stale Vite/Angular dev-server dependency caches. Restart a dev server that was already running during install so it loads the new package version.
 
 ```ts
 import { Trail } from "4lothru";
@@ -18,7 +42,7 @@ import { Trail } from "4lothru";
 void Trail.init();
 ```
 
-If your entry file is not detected automatically, add those lines yourself.
+If your entry file or Angular route table is not detected automatically, add the lines/route yourself.
 
 In an interactive terminal, the install can also offer to run `4lothru init` to create a config and a nightly guide-health workflow. In CI or non-interactive installs it skips the prompts; run setup later explicitly:
 
@@ -83,6 +107,15 @@ Angular's dev server serves `index.html` for `/4lothru`, so this works on the de
 http://localhost:4200/4lothru
 ```
 
+The installer adds a public top-level route for `/4lothru` before existing routes, so wildcard (`**`) or authenticated fallback routes do not swallow the viewer URL. If your routes live in a custom file or router configuration, add the route manually:
+
+```ts
+{
+  path: '4lothru',
+  pathMatch: 'full',
+},
+```
+
 ### Vue / Vite / Svelte
 
 In `src/main.ts`:
@@ -133,7 +166,7 @@ app.get("/4lothru", (_req, res) => {
 });
 ```
 
-## Built-in `/4lothru` guide catalog
+## Built-in `/4lothru` guide viewer
 
 Once `Trail.init()` is called, open your own application URL with `/4lothru`:
 
@@ -143,11 +176,21 @@ http://localhost:3001/4lothru
 https://staging.example.com/4lothru
 ```
 
-Instead of opening a separate viewer on another port, the SDK renders a full-screen guide catalog at that origin. It loads the catalog from:
+Instead of opening a separate viewer on another port, the SDK renders the built-in viewer at that origin. It loads the deployed catalog from:
 
 ```text
 <current-origin>/guides/index.json
 ```
+
+The built-in viewer also includes the local viewer actions:
+
+- **Create release** / **Rename release** / **Delete release** — manage releases in the browser library (and best-effort sync with a local viewer server when present).
+- **Record a guide** — opens your application with the recorder query parameters, captures steps from a popup, and saves the guide to the browser library.
+- **Import YAML** — paste or import a guide, validate it, save it locally, or download YAML.
+- **Evidence** — inspect locally saved runs and screenshots, rename/delete runs, and download JSON or an HTML report.
+- **Open release** — inspect a release, its guides, guide details, tickets, and run history before running a guide.
+
+Everything works from the app's own origin with browser-local storage; no separate viewer server or database is required.
 
 Each guide links to its start URL with `?trail=<guideId>&release=<release>` added, so clicking a guide starts it in the application. Because the catalog is relative to the current origin, each environment shows the guides deployed with that environment.
 
@@ -181,18 +224,13 @@ Trail.init({ guideBaseUrl: "/assets/guides" });
    npx 4lothru build
    ```
 
-   `4lothru build` writes `dist/index.json` and `dist/releases/`. Copy those into the static/public folder your app serves at `/guides`, for example:
-
-   ```bash
-   mkdir -p public/guides
-   cp -R dist/index.json dist/releases public/guides/
-   ```
+   `4lothru build` writes `dist/index.json` and `dist/releases/` and automatically syncs them into `public/guides/` for your app to serve at `/guides`. Installing or upgrading the package also syncs any existing `dist/` guide output into `public/guides/`.
 
    For Angular projects that serve static files from `src/assets`, copy to `src/assets/guides` and initialize with `Trail.init({ guideBaseUrl: "/assets/guides" })`.
 
 ## Record a guide
 
-From the viewer's **Record a guide** page (`/record`), enter your app URL and perform the feature steps. The floating recorder bar lets you pause/resume, undo steps, and save the guide as YAML in the viewer's browser library.
+Open the built-in viewer at `/4lothru` (or the standalone viewer's **Record a guide** page), enter your app URL, open the app, and perform the feature steps. The floating recorder bar lets you pause/resume, undo steps, and save the guide as YAML in the viewer's browser library.
 
 If the app does not load the SDK yet, copy the recorder script from the viewer and paste it in the app tab's DevTools console (or use the bookmarklet).
 

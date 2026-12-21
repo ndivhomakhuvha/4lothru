@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   detectFrameworkEntries,
+  instrumentAngularRoutesSource,
+  instrumentAngularViewerRoute,
   instrumentFrameworkEntry,
   instrumentSource,
   runInit,
@@ -160,6 +162,108 @@ describe("detectFrameworkEntries", () => {
     const detected = detectFrameworkEntries(directory);
     expect(detected.framework).toBe("angular");
     expect(detected.files).toEqual([path.join(directory, "src/main.ts")]);
+  });
+});
+
+describe("instrumentAngularRoutesSource", () => {
+  it("adds the public /4lothru route before existing routes and wildcards", () => {
+    const source = [
+      "import { Routes } from '@angular/router';",
+      "",
+      "export const routes: Routes = [",
+      "  {",
+      "    path: '',",
+      "    loadComponent: () => import('./home').then((m) => m.Home),",
+      "  },",
+      "  {",
+      "    path: '**',",
+      "    redirectTo: 'unauthorized',",
+      "  },",
+      "];",
+      "",
+    ].join("\n");
+
+    const result = instrumentAngularRoutesSource(source);
+
+    expect(result.matched).toBe(true);
+    expect(result.changed).toBe(true);
+    expect(result.content).toContain(
+      [
+        "export const routes: Routes = [",
+        "  {",
+        "    path: '4lothru',",
+        "    pathMatch: 'full',",
+        "  },",
+        "  {",
+        "    path: '',",
+      ].join("\n"),
+    );
+    expect(result.content.indexOf("path: '4lothru'")).toBeLessThan(
+      result.content.indexOf("path: '**'"),
+    );
+  });
+
+  it("is idempotent and preserves CRLF", () => {
+    const source =
+      "export const routes: Routes = [\r\n  {\r\n    path: '**',\r\n    redirectTo: 'unauthorized',\r\n  },\r\n];\r\n";
+    const once = instrumentAngularRoutesSource(source);
+    const twice = instrumentAngularRoutesSource(once.content);
+
+    expect(once.changed).toBe(true);
+    expect(once.content).toContain("\r\n  {\r\n    path: '4lothru',");
+    expect(twice.changed).toBe(false);
+    expect(twice.content).toBe(once.content);
+  });
+
+  it("supports an existing explicit /4lothru route", () => {
+    const source = "export const routes: Routes = [{ path: '4lothru', pathMatch: 'full' }];\n";
+    const result = instrumentAngularRoutesSource(source);
+
+    expect(result.matched).toBe(true);
+    expect(result.changed).toBe(false);
+  });
+
+  it("handles inline provideRouter arrays", () => {
+    const source = "bootstrapApplication(App, { providers: [provideRouter([{ path: '**', redirectTo: '' }])] });\n";
+    const result = instrumentAngularRoutesSource(source);
+
+    expect(result.changed).toBe(true);
+    expect(result.content).toContain("{ path: '4lothru', pathMatch: 'full' }");
+  });
+});
+
+describe("instrumentAngularViewerRoute", () => {
+  it("finds and updates routes under a custom Angular sourceRoot", () => {
+    const directory = createProject(
+      { dependencies: { "@angular/core": "^20.0.0" } },
+      {
+        "angular.json": JSON.stringify({
+          projects: {
+            app: {
+              sourceRoot: "browz-app/src",
+              architect: {
+                build: { options: { browser: "browz-app/src/main.ts" } },
+              },
+            },
+          },
+        }),
+        "browz-app/src/app/app.routes.ts": [
+          "import { Routes } from '@angular/router';",
+          "export const routes: Routes = [",
+          "  { path: '**', redirectTo: 'unauthorized' },",
+          "];",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    const results = instrumentAngularViewerRoute(directory);
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.changed).toBe(true);
+    expect(readFileSync(path.join(directory, "browz-app/src/app/app.routes.ts"), "utf8")).toContain(
+      "path: '4lothru'",
+    );
   });
 });
 
