@@ -73,6 +73,16 @@ export async function saveEvidenceRun(run: EvidenceRun): Promise<void> {
   });
 }
 
+export function mergeEvidenceRuns(...groups: EvidenceRun[][]): EvidenceRun[] {
+  const byId = new Map<string, EvidenceRun>();
+  for (const group of groups) {
+    for (const run of group) {
+      if (!byId.has(run.id)) byId.set(run.id, run);
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
 export async function listEvidenceRuns(
   filter: { release?: string; guideId?: string } = {},
 ): Promise<EvidenceRun[]> {

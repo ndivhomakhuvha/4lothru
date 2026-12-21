@@ -3,15 +3,23 @@ import { Link, useParams } from "react-router-dom";
 import type { EvidenceRun, GuideTicket } from "@4lothru/guide-schema";
 import {
   buildEvidenceBundle,
-  deleteEvidenceRun,
   importEvidenceBundleText,
   listEvidenceRuns,
+  mergeEvidenceRuns,
   saveEvidenceRun,
 } from "../evidence";
 import { loadGuideCatalog, type GuideSummary } from "../catalog";
 import { loadTicketLink } from "../library";
 import TicketEditor from "../components/TicketEditor";
 import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
+import {
+  loadSharedEvidenceRuns,
+  shareEvidenceRun,
+  shareEvidenceRuns,
+  sharedEvidenceCollectionRoute,
+  sharedEvidenceRoute,
+} from "../shared-evidence";
+import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 
 function statusLabel(status: string): string {
   if (status === "passed") return "Passed";
@@ -24,13 +32,20 @@ export default function EvidencePage() {
   const [runs, setRuns] = useState<EvidenceRun[]>([]);
   const [catalog, setCatalog] = useState<GuideSummary[]>([]);
   const [ticket, setTicket] = useState<GuideTicket | undefined>();
-  const [copied, setCopied] = useState(false);
+  const [sharingAll, setSharingAll] = useState(false);
+  const [sharingRunId, setSharingRunId] = useState<string | null>(null);
+  const [editingRunId, setEditingRunId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const selectedRun = new URLSearchParams(window.location.search).get("run");
 
   const load = useCallback(async () => {
-    const loaded = await listEvidenceRuns({ release, guideId });
+    const [local, shared] = await Promise.all([
+      listEvidenceRuns({ release, guideId }),
+      loadSharedEvidenceRuns({ release, guideId }).catch(() => []),
+    ]);
+    const loaded = mergeEvidenceRuns(local, shared);
     setRuns(loaded);
     const storedTicket = release && guideId ? loadTicketLink(release, guideId) : null;
     if (storedTicket) setTicket(storedTicket);
@@ -53,26 +68,66 @@ export default function EvidencePage() {
     [catalog, release, guideId],
   );
 
-  const effectiveTicket = ticket ?? catalogGuide?.ticket;
-  const title = guideId ? catalogGuide?.title ?? runs[0]?.title ?? guideId : "All evidence";
-  const feature = runs[0]?.feature ?? catalogGuide?.feature;
-  const evidenceLink = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  const displayedRuns = useMemo(() => {
+    if (!selectedRun) return runs;
+    if (selectedRun === "latest") return runs.slice(0, 1);
+    return runs.filter((run) => run.id === selectedRun);
+  }, [runs, selectedRun]);
 
-  async function copyLink() {
+  const effectiveTicket = ticket ?? catalogGuide?.ticket;
+  const title = guideId ? catalogGuide?.title ?? displayedRuns[0]?.title ?? guideId : "All evidence";
+  const feature = displayedRuns[0]?.feature ?? catalogGuide?.feature;
+
+  async function copySharedLink(link: string) {
     try {
-      await navigator.clipboard.writeText(evidenceLink);
+      await navigator.clipboard.writeText(link);
     } catch {
-      // Clipboard API may be unavailable on plain http; fall back to a prompt.
-      window.prompt("Copy this evidence link", evidenceLink);
+      window.prompt("Copy this shared evidence link", link);
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+    setNotice(`Link copied: ${link}`);
+  }
+
+  async function shareAllRuns() {
+    if (displayedRuns.length === 0) return;
+    setError("");
+    setNotice("");
+    setSharingAll(true);
+    try {
+      const routes = await shareEvidenceRuns(displayedRuns);
+      const route =
+        selectedRun && displayedRuns.length === 1
+          ? (routes[0] ?? sharedEvidenceRoute(displayedRuns[0]!))
+          : release && guideId
+            ? sharedEvidenceCollectionRoute({ release, guideId })
+            : sharedEvidenceCollectionRoute();
+      await copySharedLink(`${window.location.origin}${route}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not share evidence.");
+    } finally {
+      setSharingAll(false);
+    }
+  }
+
+  async function shareRun(run: EvidenceRun) {
+    setError("");
+    setNotice("");
+    setSharingRunId(run.id);
+    try {
+      const route = await shareEvidenceRun(run);
+      await copySharedLink(`${window.location.origin}${route}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not share this evidence run.");
+    } finally {
+      setSharingRunId(null);
+    }
   }
 
   function downloadBundle() {
     downloadFile(
-      `evidence-${release ?? "all"}-${guideId ?? "all"}.json`,
-      JSON.stringify(buildEvidenceBundle(runs), null, 2),
+      selectedRun && displayedRuns[0]
+        ? `evidence-${displayedRuns[0].release}-${displayedRuns[0].guideId}-${displayedRuns[0].id}.json`
+        : `evidence-${release ?? "all"}-${guideId ?? "all"}.json`,
+      JSON.stringify(buildEvidenceBundle(displayedRuns), null, 2),
       "application/json",
     );
   }
@@ -98,10 +153,33 @@ export default function EvidencePage() {
     }
   }
 
-  async function removeRun(id: string) {
+  function startRename(run: EvidenceRun): void {
+    setError("");
+    setEditingRunId(run.id);
+    setDraftTitle(run.title ?? "");
+  }
+
+  async function saveRename(run: EvidenceRun): Promise<void> {
+    setError("");
+    try {
+      await renameEvidenceRun(run, draftTitle);
+      setEditingRunId(null);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not rename this run.");
+    }
+  }
+
+  async function removeRun(run: EvidenceRun) {
     if (!window.confirm("Delete this evidence run and its screenshots?")) return;
-    await deleteEvidenceRun(id);
-    await load();
+    setError("");
+    try {
+      await removeEvidenceRun(run);
+      if (editingRunId === run.id) setEditingRunId(null);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this evidence run.");
+    }
   }
 
   async function handleTicketChange(next: GuideTicket | null) {
@@ -127,13 +205,30 @@ export default function EvidencePage() {
           </p>
         </div>
         <div className="evidence-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => void copyLink()}>
-            {copied ? "Link copied" : "Copy evidence link"}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={displayedRuns.length === 0 || sharingAll}
+            title="Writes the displayed runs to the local shared-evidence folder and copies a link others can open."
+            onClick={() => void shareAllRuns()}
+          >
+            {sharingAll
+              ? "Sharing…"
+              : selectedRun
+                ? "Share run"
+                : release && guideId
+                  ? "Share all runs"
+                  : "Share evidence"}
           </button>
-          <button type="button" className="btn btn-secondary" disabled={runs.length === 0} onClick={downloadBundle}>
+          <button type="button" className="btn btn-secondary" disabled={displayedRuns.length === 0} onClick={downloadBundle}>
             Download JSON
           </button>
-          <button type="button" className="btn btn-secondary" disabled={runs.length === 0} onClick={() => downloadReport(runs)}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={displayedRuns.length === 0}
+            onClick={() => downloadReport(displayedRuns)}
+          >
             Download report
           </button>
           <label className="btn btn-secondary file-button">
@@ -171,18 +266,48 @@ export default function EvidencePage() {
           ) : null}
         </p>
       ) : null}
+      {runs.length > 0 && displayedRuns.length === 0 ? (
+        <p className="hint">
+          That run was not found. It may have been deleted or stored in another browser.{" "}
+          <Link to={`/g/${release}/${guideId}/evidence`}>View all runs</Link>.
+        </p>
+      ) : null}
 
       <div className="evidence-list">
-        {runs.map((run) => {
+        {displayedRuns.map((run) => {
           const highlighted = selectedRun === run.id;
           return (
             <article className={`evidence-run ${highlighted ? "evidence-run-selected" : ""}`} key={run.id}>
               <header className="evidence-run-header">
                 <div>
-                  <h2>
-                    {run.title ?? run.guideId}{" "}
-                    <small>{run.release} / {run.guideId}</small>
-                  </h2>
+                  {editingRunId === run.id ? (
+                    <form
+                      className="run-rename-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveRename(run);
+                      }}
+                    >
+                      <input
+                        value={draftTitle}
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                        placeholder={run.guideId}
+                        aria-label={`Run name for ${run.id}`}
+                        autoFocus
+                      />
+                      <button type="submit" className="btn btn-secondary">
+                        Save
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setEditingRunId(null)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <h2>
+                      {run.title ?? run.guideId}{" "}
+                      <small>{run.release} / {run.guideId}</small>
+                    </h2>
+                  )}
                   <p className="hint">
                     {new Date(run.startedAt).toLocaleString()} ·{" "}
                     <span className={`health-badge ${run.status === "passed" ? "health-passed" : run.status === "running" ? "health-running" : "health-failed"}`}>
@@ -192,10 +317,21 @@ export default function EvidencePage() {
                   </p>
                 </div>
                 <div className="evidence-run-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={sharingRunId === run.id}
+                    onClick={() => void shareRun(run)}
+                  >
+                    {sharingRunId === run.id ? "Sharing…" : "Share run"}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => startRename(run)}>
+                    Rename
+                  </button>
                   <button type="button" className="btn btn-secondary" onClick={() => downloadReport([run])}>
                     Report
                   </button>
-                  <button type="button" className="link-button" onClick={() => void removeRun(run.id)}>
+                  <button type="button" className="link-button" onClick={() => void removeRun(run)}>
                     Delete
                   </button>
                 </div>
@@ -248,6 +384,26 @@ export default function EvidencePage() {
                   </div>
                 ))}
               </div>
+              {run.completionScreenshot ? (
+                <div className="evidence-completion">
+                  <div className="evidence-step-header">
+                    <strong>Completion</strong>
+                    <span className="health-badge health-passed">passed</span>
+                  </div>
+                  <div className="screenshot-wrap">
+                    <img
+                      src={run.completionScreenshot}
+                      alt={`Completion screen for ${run.title ?? run.guideId}`}
+                    />
+                    <a
+                      href={run.completionScreenshot}
+                      download={`${run.id}-completion.jpg`}
+                    >
+                      Download screenshot
+                    </a>
+                  </div>
+                </div>
+              ) : null}
             </article>
           );
         })}

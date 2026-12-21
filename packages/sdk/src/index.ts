@@ -17,7 +17,6 @@ import {
   type RecordingSessionOptions,
 } from "./recording-session.js";
 import { RunReporter } from "./run-reporter.js";
-import { isViewerRoute, mountViewer } from "./viewer.js";
 import type { GuideTicket } from "../../guide-schema/src/index.js";
 
 export type { TrailHandle } from "./engine.js";
@@ -47,11 +46,6 @@ export interface TrailInitOptions {
    * to `true`; set to `false` to only start guides explicitly requested by URL.
    */
   resume?: boolean;
-  /**
-   * Path that renders the built-in guide catalog for the current environment.
-   * Defaults to "/4lothru". Set to `false` to disable the catalog route.
-   */
-  viewerPath?: string | false;
 }
 
 interface ResolvedGuideRequest {
@@ -149,11 +143,6 @@ function showStandaloneError(title: string, message: string, detail?: string): v
  * that is still being resumed.
  */
 async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null> {
-  if (isViewerRoute(window.location.pathname, options.viewerPath)) {
-    mountViewer({ guideBaseUrl: options.guideBaseUrl });
-    return null;
-  }
-
   const initParams = new URLSearchParams(window.location.search);
   const recordRequested = initParams.get("record") === "1";
   const hasGuideRequest = Boolean(options.guideUrl || initParams.get("trail") || initParams.get("guide"));

@@ -4,110 +4,6 @@ Interactive guides for any application — for testers, developers, and anyone l
 
 No database, no backend, no billing. Guides are YAML, evidence screenshots stay in the browser, and a recorded guide can be shared as one YAML file.
 
-## Install in your application
-
-```bash
-npm install 4lothru
-```
-
-In an interactive terminal the install may offer to run `4lothru init` (config + optional nightly health workflow). In CI/non-interactive installs run it manually:
-
-```bash
-npx 4lothru init
-```
-
-Initialize the SDK once in your app's browser entry point:
-
-```ts
-import { Trail } from "4lothru";
-
-Trail.init();
-```
-
-### React
-
-In `src/main.tsx` (Vite) or `src/index.tsx` (Create React App):
-
-```tsx
-import { Trail } from "4lothru";
-import { createRoot } from "react-dom/client";
-import App from "./App";
-
-void Trail.init();
-
-createRoot(document.getElementById("root")!).render(<App />);
-```
-
-### Angular
-
-In `src/main.ts`:
-
-```ts
-import { Trail } from "4lothru";
-import { bootstrapApplication } from "@angular/platform-browser";
-import { AppComponent } from "./app/app.component";
-
-void Trail.init();
-
-bootstrapApplication(AppComponent);
-```
-
-The Angular dev server serves the app shell for `/4lothru`, so you can open `http://localhost:4200/4lothru`.
-
-### Vue / Vite / Svelte
-
-Call `void Trail.init();` in your browser entry file (`src/main.ts`) before mounting your app.
-
-### Next.js and SSR frameworks
-
-Initialize in a client-only effect:
-
-```tsx
-"use client";
-
-import { useEffect } from "react";
-
-export default function FourLothruInit() {
-  useEffect(() => {
-    void import("4lothru").then(({ Trail }) => Trail.init());
-  }, []);
-  return null;
-}
-```
-
-Add it to your root layout and configure a rewrite so `/4lothru` serves the app shell:
-
-```js
-// next.config.js
-module.exports = {
-  async rewrites() {
-    return [{ source: "/4lothru", destination: "/" }];
-  },
-};
-```
-
-### Serve the built guides
-
-`4lothru build` writes `dist/index.json` and `dist/releases/`. Deploy them so the app serves them at `/guides` (or pass `guideBaseUrl` to `Trail.init()`):
-
-```bash
-npx 4lothru validate
-npx 4lothru build
-mkdir -p public/guides
-cp -R dist/index.json dist/releases public/guides/
-```
-
-For Angular apps using `src/assets`, copy to `src/assets/guides` and use `Trail.init({ guideBaseUrl: "/assets/guides" })`.
-
-The built-in catalog is then available at:
-
-```text
-http://localhost:4200/4lothru
-https://staging.example.com/4lothru
-```
-
-Each environment reads `<its own origin>/guides/index.json`. The host must serve the app HTML for `/4lothru` (SPA history fallback; add a catch-all route or rewrite for plain Node/static servers).
-
 ## Quick start
 
 ```bash
@@ -121,24 +17,6 @@ Open:
 - Demo app: http://localhost:3001
 
 Pick a release and guide, click **Start Test**, and follow the steps inside the app.
-
-### Built-in `/4lothru` catalog
-
-When the SDK is initialized with `Trail.init()`, opening the application at `/4lothru` renders the guide catalog from that environment's own `/guides/index.json`:
-
-```text
-http://localhost:3001/4lothru
-https://staging.example.com/4lothru
-```
-
-Each guide links to its start URL on the current app (or the guide's configured URL) with `?trail=&release=` added, so guide-running starts immediately. The catalog path can be changed or disabled:
-
-```ts
-Trail.init({ viewerPath: "/guides-ui" }); // custom path
-Trail.init({ viewerPath: false });        // disable the built-in catalog
-```
-
-The app's server must serve the app HTML for `/4lothru` (SPA history fallback). Deploy the built guide assets under `/guides`, or pass `guideBaseUrl` to `Trail.init()`.
 
 ## Record a guide (no manual writing)
 
@@ -156,12 +34,11 @@ The guide starts at the page where you clicked **Start recording**.
 
 The floating bar comes from the 4lothru SDK. If it doesn’t appear, the viewer shows **Recorder not detected**.
 
-- **Option A:** add the SDK to your app:
-  ```ts
-  import { Trail } from "4lothru";
-
-  Trail.init();
+- **Option A:** install the SDK. The install automatically adds `import { Trail } from "4lothru";` and `void Trail.init();` to your app’s entry file for React (Vite/CRA) and Angular:
+  ```bash
+  npm install 4lothru
   ```
+  If your entry file is not detected automatically, add those two lines to it yourself.
 - **Option B:** click **Copy recorder script** in the viewer, paste it into the app tab’s DevTools console, and press Enter. Or drag the bookmarklet to your bookmarks bar and click it on the app tab. This starts the same recorder without editing the app.
 
 ## Share a recorded guide
@@ -262,14 +139,16 @@ If the tester is already logged in, steps with an unmet `when` condition are mar
 
 ## Evidence and tickets
 
-When a guide runs from the viewer, every completed step captures a screenshot automatically.
+When a guide runs from the viewer, every completed step captures a screenshot automatically. Captured screenshots include a red arrow, dashed target outline, and action/value label (for example `Input: 1000` or `Click here`) pointing at the step target; this annotation is added only to the evidence image, not the live application. The last step is also captured when you exit after completing it, even if you press Exit instead of Finish. The final completion screen — the one with the **Exit** button shown just after a run — is captured as a separate completion screenshot, including the guide panel and an arrow pointing at Exit. A large green checkmark is drawn in the center when every step passed, or a large red X when the run failed.
 
 - View evidence on the guide page or at `/evidence`.
+- Each guide page lists every recorded run, with its status, timestamp, step count, screenshot count, and a link to that run’s evidence. Locally shared runs are included alongside browser-local runs. Runs can be renamed or deleted with their evidence from the guide page, evidence page, or shared evidence page.
 - Each run is grouped by guide/feature and includes the linked ticket.
 - Attach or change a ticket link directly in the viewer.
 - View/download screenshots, copy an evidence link, download a self-contained HTML report, or export/import JSON evidence bundles.
+- Click **Share all runs** to write every displayed run to `evidence/<release>/<guideId>/<runId>.json` and copy a `/shared-evidence/<release>/<guideId>` link that shows all shared runs and their screenshots together. Use **Share run** on a single run for a one-run link. The link works for anyone who can reach the running viewer server (or a static deployment that includes the exported `shared-evidence/` files). Set `FOUR_LOTHRU_SHARED_EVIDENCE_DIR` to use another folder.
 
-Evidence is stored locally in the browser (IndexedDB). Nothing is uploaded.
+Evidence is stored locally in the browser (IndexedDB) until you share or export it. Nothing is uploaded to a cloud service. Shared links depend on the viewer server or exported files being available.
 
 ## Self-healing guides
 

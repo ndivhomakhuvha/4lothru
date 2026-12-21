@@ -43,6 +43,16 @@ export function buildEvidenceReportHtml(runs: EvidenceRun[]): string {
           </article>`,
         )
         .join("\n");
+      const completion = run.completionScreenshot
+        ? `
+          <article class="step">
+            <header>
+              <strong>Completion</strong>
+              <span class="status status-passed">passed</span>
+            </header>
+            <img src="${escapeHtml(run.completionScreenshot)}" alt="Screenshot of the completion and exit screen" />
+          </article>`
+        : "";
       return `
         <section class="run">
           <h2>${escapeHtml(run.title ?? run.guideId)} <small>${escapeHtml(run.release)} / ${escapeHtml(run.guideId)}</small></h2>
@@ -54,6 +64,7 @@ export function buildEvidenceReportHtml(runs: EvidenceRun[]): string {
           ${run.feature ? `<p>Feature: ${escapeHtml(run.feature)}</p>` : ""}
           ${run.url ? `<p>Application URL: <a href="${escapeHtml(run.url)}">${escapeHtml(run.url)}</a></p>` : ""}
           ${steps}
+          ${completion}
         </section>`;
     })
     .join("\n");

@@ -7,6 +7,7 @@ import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
 import EditorPage from "./pages/EditorPage";
 import EvidencePage from "./pages/EvidencePage";
+import SharedEvidencePage from "./pages/SharedEvidencePage";
 import RecordPage from "./pages/RecordPage";
 
 function ViewerRoutes() {
@@ -17,6 +18,9 @@ function ViewerRoutes() {
       <Route path="/g/:release/:guideId" element={<GuidePage />} />
       <Route path="/g/:release/:guideId/evidence" element={<EvidencePage />} />
       <Route path="/evidence" element={<EvidencePage />} />
+      <Route path="/shared-evidence" element={<SharedEvidencePage />} />
+      <Route path="/shared-evidence/:release/:guideId" element={<SharedEvidencePage />} />
+      <Route path="/shared-evidence/:release/:guideId/:runId" element={<SharedEvidencePage />} />
       <Route path="/record" element={<RecordPage />} />
       <Route path="/editor" element={<EditorPage />} />
       <Route path="/editor/:release/:guideId" element={<EditorPage />} />

@@ -1,4 +1,5 @@
-import { listEvidenceRuns } from "./evidence";
+import { listEvidenceRuns, mergeEvidenceRuns } from "./evidence";
+import { loadSharedEvidenceRuns } from "./shared-evidence";
 
 export interface GuideHealth {
   release: string;
@@ -19,9 +20,11 @@ export function healthMap(entries: GuideHealth[]): Map<string, GuideHealth> {
   return new Map(entries.map((entry) => [healthKey(entry.release, entry.guideId), entry]));
 }
 
-/** Health is computed locally from saved evidence runs (no server). */
+/** Health is computed locally from saved evidence runs plus locally shared evidence files. */
 export async function loadGuideHealth(): Promise<GuideHealth[]> {
-  const runs = await listEvidenceRuns();
+  const local = await listEvidenceRuns();
+  const shared = await loadSharedEvidenceRuns({}).catch(() => []);
+  const runs = mergeEvidenceRuns(local, shared);
   const health = new Map<string, GuideHealth>();
   for (const run of runs) {
     const key = healthKey(run.release, run.guideId);

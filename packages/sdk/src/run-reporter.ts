@@ -1,6 +1,12 @@
 import html2canvas from "html2canvas-pro";
 import type { EvidenceRun, EvidenceStep, GuideStep, GuideTicket } from "../../guide-schema/src/index.js";
 import { saveEvidenceRun } from "./evidence-store.js";
+import {
+  createScreenshotAnnotation,
+  drawCompletionOutcome,
+  drawScreenshotAnnotation,
+  type ScreenshotAnnotation,
+} from "./screenshot-annotation.js";
 
 export interface RunReporterOptions {
   guideId: string;
@@ -20,6 +26,8 @@ export interface RunReporterOptions {
 export interface StepPassDetails {
   healed?: boolean;
   healedTarget?: Record<string, unknown>;
+  /** Target element to annotate on the captured screenshot only. */
+  screenshotTarget?: HTMLElement | null;
 }
 
 function createRunId(): string {
@@ -80,8 +88,9 @@ export class RunReporter {
   }
 
   stepPassed(step: GuideStep, stepIndex: number, details: StepPassDetails = {}): Promise<void> {
+    const annotation = createScreenshotAnnotation(details.screenshotTarget, step);
     return this.enqueue(async () => {
-      const screenshot = await this.captureScreenshot();
+      const screenshot = await this.captureScreenshot(annotation);
       const entry = this.stepEntry(step, stepIndex);
       entry.status = "passed";
       entry.screenshot = screenshot;
@@ -127,14 +136,29 @@ export class RunReporter {
             this.run.steps.every((entry) => entry.status === "passed" || entry.status === "skipped");
       this.run.status = allPassed ? "passed" : "failed";
       this.run.completedAt = new Date().toISOString();
+      await this.captureCompletionScreenshot(allPassed);
       await this.publish();
     }).then(() => this.run.id);
   }
 
   exited(): Promise<string> {
     return this.enqueue(async () => {
-      if (this.run.status === "running") this.run.status = "failed";
+      let allPassed = this.run.status === "passed";
+      if (this.run.status === "running") {
+        const accountedSteps = new Set(
+          this.run.steps
+            .filter((entry) => entry.status === "passed" || entry.status === "skipped")
+            .map((entry) => entry.stepIndex),
+        );
+        allPassed =
+          this.run.totalSteps !== undefined && this.run.totalSteps > 0
+            ? accountedSteps.size >= this.run.totalSteps
+            : this.run.steps.length > 0 &&
+              this.run.steps.every((entry) => entry.status === "passed" || entry.status === "skipped");
+        this.run.status = allPassed ? "passed" : "failed";
+      }
       this.run.completedAt ??= new Date().toISOString();
+      await this.captureCompletionScreenshot(allPassed);
       await this.publish();
     }).then(() => this.run.id);
   }
@@ -203,20 +227,52 @@ export class RunReporter {
     }
   }
 
-  private async captureScreenshot(): Promise<string | undefined> {
+  private async captureCompletionScreenshot(passed: boolean): Promise<void> {
+    if (this.run.completionScreenshot) return;
+    const screenshot = await this.captureScreenshot(createExitAnnotation(), {
+      includeOverlay: true,
+      outcome: passed ? "passed" : "failed",
+    });
+    if (screenshot) this.run.completionScreenshot = screenshot;
+  }
+
+  private async captureScreenshot(
+    annotation?: ScreenshotAnnotation | null,
+    options: { includeOverlay?: boolean; outcome?: "passed" | "failed" } = {},
+  ): Promise<string | undefined> {
     if (!(this.options.evidenceEnabled ?? true) && !this.options.recordingEnabled) return undefined;
     try {
       const canvas = await html2canvas(document.body, {
         useCORS: true,
         logging: false,
-        // Evidence should show the application state, not the guide overlay.
+        // Step evidence shows the application state, not the guide overlay. The
+        // completion screen keeps the overlay so the final Exit screen is visible.
         ignoreElements: (element) =>
-          element.classList?.contains("tg-root") || element.classList?.contains("tg-viewer-root") || false,
+          options.includeOverlay ? false : (element.classList?.contains("tg-root") ?? false),
       });
+      if (annotation) drawScreenshotAnnotation(canvas, annotation);
+      if (options.outcome) drawCompletionOutcome(canvas, options.outcome === "passed");
       return canvas.toDataURL("image/jpeg", 0.72);
     } catch (error) {
       console.warn("4lothru could not capture a screenshot.", error);
       return undefined;
     }
   }
+}
+
+function createExitAnnotation(): ScreenshotAnnotation | null {
+  if (typeof document === "undefined") return null;
+  const button = document.querySelector<HTMLElement>(".tg-panel .tg-exit-btn");
+  if (!button || typeof button.getBoundingClientRect !== "function") return null;
+  const rect = button.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    rect: {
+      x: rect.left + window.scrollX,
+      y: rect.top + window.scrollY,
+      width: rect.width,
+      height: rect.height,
+    },
+    label: "Exit here",
+  };
 }
