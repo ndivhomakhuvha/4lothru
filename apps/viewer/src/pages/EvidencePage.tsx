@@ -45,6 +45,9 @@ export default function EvidencePage() {
       listEvidenceRuns({ release, guideId }),
       loadSharedEvidenceRuns({ release, guideId }).catch(() => []),
     ]);
+    const sharedIds = new Set(shared.map((run) => run.id));
+    const missing = local.filter((run) => run.status !== "running" && !sharedIds.has(run.id));
+    if (missing.length > 0) await shareEvidenceRuns(missing).catch(() => undefined);
     const loaded = mergeEvidenceRuns(local, shared);
     setRuns(loaded);
     const storedTicket = release && guideId ? loadTicketLink(release, guideId) : null;
@@ -187,6 +190,7 @@ export default function EvidencePage() {
     if (!release || !guideId) return;
     const updated = runs.map((run) => ({ ...run, ticket: next ?? undefined }));
     await Promise.all(updated.map((run) => saveEvidenceRun(run)));
+    await shareEvidenceRuns(updated).catch(() => undefined);
     await load();
   }
 

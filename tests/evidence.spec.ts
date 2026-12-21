@@ -1,7 +1,44 @@
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 
+const EVIDENCE_ROOT = path.resolve("evidence");
+
+function listSharedEvidenceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  const files: string[] = [];
+  for (const entry of readdirSync(directory)) {
+    const fullPath = path.join(directory, entry);
+    if (statSync(fullPath).isDirectory()) files.push(...listSharedEvidenceFiles(fullPath));
+    else files.push(fullPath);
+  }
+  return files;
+}
+
+const baselineSharedFiles = new Set(listSharedEvidenceFiles(EVIDENCE_ROOT));
+
+// Runs captured by these tests are auto-persisted into evidence/ so copied
+// links work in a private window; remove only the files created by the tests.
+test.afterAll(() => {
+  for (const file of listSharedEvidenceFiles(EVIDENCE_ROOT)) {
+    if (!baselineSharedFiles.has(file)) rmSync(file, { force: true });
+  }
+  const removeEmptyDirectories = (directory: string): void => {
+    if (!existsSync(directory)) return;
+    for (const entry of readdirSync(directory)) {
+      const fullPath = path.join(directory, entry);
+      if (statSync(fullPath).isDirectory()) removeEmptyDirectories(fullPath);
+    }
+    if (directory !== EVIDENCE_ROOT && readdirSync(directory).length === 0) rmSync(directory, { recursive: true });
+  };
+  removeEmptyDirectories(EVIDENCE_ROOT);
+});
+
 test.describe("Evidence capture and self-healing", () => {
-  test("captures screenshots for a feature, links its ticket, and stores them in the viewer", async ({ page }) => {
+  test("captures screenshots for a feature, links its ticket, and stores them in the viewer", async ({
+    page,
+    browser,
+  }) => {
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245");
     const [popup] = await Promise.all([
       page.waitForEvent("popup"),
@@ -64,6 +101,8 @@ test.describe("Evidence capture and self-healing", () => {
     // returning the tester to the viewer's evidence page.
     await popup.getByRole("button", { name: "Exit" }).click();
     await expect(popup).toHaveURL(/\/g\/2026\.08\.26\/PAY-1245\/evidence\?run=/);
+    const runId = new URL(popup.url()).searchParams.get("run")!;
+    expect(runId).toBeTruthy();
 
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245/evidence?run=latest");
     await expect(page.getByRole("heading", { name: "Create a Payment", exact: true })).toBeVisible();
@@ -72,6 +111,36 @@ test.describe("Evidence capture and self-healing", () => {
     await expect(page.locator(".evidence-completion img")).toHaveCount(1);
     await expect(page.locator('a[href="https://jira.example.com/browse/PAY-1245"]').first()).toBeVisible();
     await expect(page.getByText("feature: Payments")).toBeVisible();
+
+    // The same guide/run evidence links work in a fresh private-like browser
+    // context without the original browser's IndexedDB or localStorage.
+    await expect
+      .poll(async () => {
+        const response = await page.request.get(
+          `http://localhost:5173/shared-evidence/2026.08.26/PAY-1245/${runId}.json`,
+        );
+        return response.status();
+      })
+      .toBe(200);
+
+    const privateContext = await browser.newContext();
+    try {
+      const privatePage = await privateContext.newPage();
+      await privatePage.goto(
+        `http://localhost:5173/g/2026.08.26/PAY-1245/evidence?run=${encodeURIComponent(runId)}`,
+      );
+      await expect(privatePage.getByRole("heading", { name: "Create a Payment", exact: true })).toBeVisible();
+      await expect(privatePage.locator(".evidence-step")).toHaveCount(4);
+      await expect(privatePage.locator(".evidence-completion img")).toHaveCount(1);
+
+      await privatePage.goto(
+        `http://localhost:5173/shared-evidence/2026.08.26/PAY-1245/${encodeURIComponent(runId)}`,
+      );
+      await expect(privatePage.getByRole("heading", { name: "Create a Payment", exact: true })).toBeVisible();
+      await expect(privatePage.locator(".evidence-step")).toHaveCount(4);
+    } finally {
+      await privateContext.close();
+    }
   });
 
   test("self-heals a step when the target label changed", async ({ page }) => {

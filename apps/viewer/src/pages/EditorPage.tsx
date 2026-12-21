@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { parseGuideJson, parseGuideYaml, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
-import { getLocalGuide, removeLocalGuide, saveLocalGuide } from "../library";
+import { getLocalGuide, saveLocalGuide } from "../library";
+import { deleteGuide } from "../guide-admin";
 
 const NEW_GUIDE: Guide = {
   id: "NEW-GUIDE",
@@ -33,17 +34,14 @@ export default function EditorPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [hasLocal, setHasLocal] = useState(false);
 
   useEffect(() => {
     if (!release || !guideId) {
-      setHasLocal(false);
       return;
     }
     const local = getLocalGuide(release, guideId);
     if (local) {
       setText(stringifyGuideYaml(local));
-      setHasLocal(true);
       return;
     }
     setBusy(true);
@@ -93,7 +91,6 @@ export default function EditorPage() {
     const guide = parseEditorText();
     if (!guide) return;
     saveLocalGuide(guide);
-    setHasLocal(true);
     navigate(`/g/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`);
   }
 
@@ -110,10 +107,21 @@ export default function EditorPage() {
     setNotice(`Downloaded ${guide.id}.yaml — share it with anyone to recreate this guide.`);
   }
 
-  function remove() {
-    if (!release || !guideId || !window.confirm("Remove this imported guide from your browser library?")) return;
-    removeLocalGuide(release, guideId);
-    navigate("/");
+  async function remove() {
+    if (!release || !guideId) return;
+    const isLocal = Boolean(getLocalGuide(release, guideId));
+    const message = isLocal
+      ? "Delete this imported guide from your browser library?"
+      : "Delete this guide from the guide catalog? This removes its YAML file and cannot be undone.";
+    if (!window.confirm(message)) return;
+    setError("");
+    setNotice("");
+    try {
+      await deleteGuide(release, guideId);
+      navigate(`/releases/${encodeURIComponent(release)}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the guide.");
+    }
   }
 
   return (
@@ -164,9 +172,14 @@ export default function EditorPage() {
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={download}>
           Download YAML
         </button>
-        {hasLocal && guideId ? (
-          <button type="button" className="link-button" disabled={busy} onClick={remove}>
-            Remove imported guide
+        {release && guideId ? (
+          <button
+            type="button"
+            className="link-button run-action-danger"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            Delete guide
           </button>
         ) : null}
       </div>

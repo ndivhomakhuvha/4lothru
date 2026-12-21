@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
 import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
+import RenameReleaseControl from "../components/RenameReleaseControl";
+import { deleteRelease, listCatalogReleases, renameRelease } from "../guide-admin";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function ReleasePage() {
   const { release } = useParams<{ release: string }>();
+  const navigate = useNavigate();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
+  const [catalogReleases, setCatalogReleases] = useState<string[]>([]);
   const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
   const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [deletingRelease, setDeletingRelease] = useState(false);
+  const [releaseActionError, setReleaseActionError] = useState("");
 
   useEffect(() => {
     void loadGuideCatalog()
@@ -20,6 +26,7 @@ export default function ReleasePage() {
         setState("ready");
       })
       .catch(() => setState("error"));
+    void listCatalogReleases().then(setCatalogReleases);
     void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
   }, []);
 
@@ -31,6 +38,43 @@ export default function ReleasePage() {
   function toggleRecording(enabled: boolean) {
     setRecordingEnabled(enabled);
     saveSettings({ recordingEnabled: enabled });
+  }
+
+  async function handleRenameRelease(nextRelease: string) {
+    if (!release) return;
+    setReleaseActionError("");
+    await renameRelease(release, nextRelease, {
+      renameCatalog:
+        releaseGuides.some((guide) => !guide.local) || catalogReleases.includes(release),
+    });
+    const [loaded, loadedReleases] = await Promise.all([
+      loadGuideCatalog().catch(() => null),
+      listCatalogReleases(),
+    ]);
+    if (loaded) setGuides(loaded);
+    setCatalogReleases(loadedReleases);
+    navigate(`/releases/${encodeURIComponent(nextRelease.trim())}`, { replace: true });
+  }
+
+  async function handleDeleteRelease() {
+    if (!release) return;
+    const hasCatalog =
+      releaseGuides.some((guide) => !guide.local) ||
+      catalogReleases.includes(release) ||
+      (await listCatalogReleases()).includes(release);
+    const message = hasCatalog
+      ? `Delete release "${release}" and every guide in guides/releases/${release}? This cannot be undone.`
+      : `Delete release "${release}" and its locally imported guides from your browser library?`;
+    if (!window.confirm(message)) return;
+    setReleaseActionError("");
+    setDeletingRelease(true);
+    try {
+      await deleteRelease(release, { deleteCatalog: hasCatalog });
+      navigate("/");
+    } catch (cause) {
+      setReleaseActionError(cause instanceof Error ? cause.message : "Could not delete this release.");
+      setDeletingRelease(false);
+    }
   }
 
   if (state === "loading") return <p className="hint">Loading guides&hellip;</p>;
@@ -53,6 +97,20 @@ export default function ReleasePage() {
           <p className="eyebrow">Release</p>
           <h1>{release}</h1>
           <p className="hint">Select a guide to open the application and start testing.</p>
+          {release ? (
+            <div className="release-admin-actions">
+              <RenameReleaseControl release={release} onRename={handleRenameRelease} />
+              <button
+                type="button"
+                className="btn btn-secondary release-delete-button"
+                onClick={() => void handleDeleteRelease()}
+                disabled={deletingRelease}
+              >
+                {deletingRelease ? "Deleting…" : "Delete release"}
+              </button>
+              {releaseActionError ? <p className="form-error">{releaseActionError}</p> : null}
+            </div>
+          ) : null}
         </div>
         <label className="settings-toggle">
           <input

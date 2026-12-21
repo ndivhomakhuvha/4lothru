@@ -95,7 +95,9 @@ function parseRuns(raw: unknown): EvidenceRun[] {
       ? raw
       : raw && typeof raw === "object" && Array.isArray((raw as { runs?: unknown }).runs)
         ? (raw as { runs: unknown[] }).runs
-        : null;
+        : raw && typeof raw === "object" && "id" in raw
+          ? [raw]
+          : null;
   if (!list) throw new Error("The shared evidence file has an invalid format.");
 
   const runs: EvidenceRun[] = [];

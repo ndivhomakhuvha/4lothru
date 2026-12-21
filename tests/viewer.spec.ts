@@ -1,3 +1,5 @@
+import { existsSync, rmSync } from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 
 test.describe("Viewer", () => {
@@ -143,6 +145,72 @@ test.describe("Viewer", () => {
     await expect(
       page.getByText("A network error prevented this guide from loading. Check your connection and try again."),
     ).toBeVisible();
+  });
+
+  test("creates and deletes an empty release from the viewer", async ({ page }) => {
+    const releaseName = "2099.06.06";
+    const releaseDir = path.resolve("guides/releases", releaseName);
+    rmSync(releaseDir, { recursive: true, force: true });
+    try {
+      await page.goto("http://localhost:5173/");
+      await page.getByRole("button", { name: "Create release" }).click();
+      await page.getByRole("textbox", { name: "Release name" }).fill(releaseName);
+      await page.getByRole("button", { name: "Create", exact: true }).click();
+
+      await expect(page).toHaveURL(/\/releases\/2099\.06\.06/);
+      await expect(page.getByRole("heading", { name: releaseName })).toBeVisible();
+      await expect(page.getByText("No guides are available in this release.")).toBeVisible();
+      expect(existsSync(releaseDir)).toBe(true);
+
+      await page.goto("http://localhost:5173/");
+      await expect(page.locator(`a[href="/releases/${releaseName}"]`)).toBeVisible();
+
+      await page.goto(`http://localhost:5173/releases/${releaseName}`);
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Delete release" }).click();
+      await expect(page).toHaveURL("http://localhost:5173/");
+      await expect(page.locator(`a[href="/releases/${releaseName}"]`)).toHaveCount(0);
+      expect(existsSync(releaseDir)).toBe(false);
+    } finally {
+      rmSync(releaseDir, { recursive: true, force: true });
+    }
+  });
+
+  test("renames a release and deletes a locally imported guide", async ({ page }) => {
+    const yaml = `id: LOCAL-1
+title: Local guide
+application: demo-bank
+release: 2099.01.01
+start:
+  url: http://localhost:3001/payments/new
+steps:
+  - id: verify
+    action: verify
+    target:
+      text: New Payment
+    instruction: Verify the New Payment page is open.
+`;
+    await page.goto("http://localhost:5173/editor");
+    await page.getByRole("textbox", { name: "Guide YAML or JSON" }).fill(yaml);
+    await page.getByRole("button", { name: "Save to browser library" }).click();
+    await expect(page).toHaveURL(/\/g\/2099\.01\.01\/LOCAL-1/);
+
+    await page.goto("http://localhost:5173/releases/2099.01.01");
+    await page.getByRole("button", { name: "Rename release" }).click();
+    await page.getByRole("textbox", { name: "Release name" }).fill("2099.02.02");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(/\/releases\/2099\.02\.02/);
+    await expect(page.getByRole("heading", { name: "2099.02.02" })).toBeVisible();
+    await expect(page.locator('a[href="/g/2099.02.02/LOCAL-1"]')).toBeVisible();
+
+    await page.locator('a[href="/g/2099.02.02/LOCAL-1"]').click();
+    await expect(page.getByRole("heading", { name: "Local guide" })).toBeVisible();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Delete guide" }).click();
+    await expect(page).toHaveURL(/\/releases\/2099\.02\.02/);
+    await expect(page.getByText("No guides are available in this release.")).toBeVisible();
+    await page.goto("http://localhost:5173/");
+    await expect(page.locator('a[href="/releases/2099.02.02"]')).toHaveCount(0);
   });
 
   test("imports a recorded YAML guide and runs it without manual authoring", async ({ page }) => {

@@ -270,7 +270,14 @@ When a guide runs from the viewer, every completed step captures a screenshot au
 - View/download screenshots, copy an evidence link, download a self-contained HTML report, or export/import JSON evidence bundles.
 - Click **Share all runs** to write every displayed run to `evidence/<release>/<guideId>/<runId>.json` and copy a `/shared-evidence/<release>/<guideId>` link that shows all shared runs and their screenshots together. Use **Share run** on a single run for a one-run link. The link works for anyone who can reach the running viewer server (or a static deployment that includes the exported `shared-evidence/` files). Set `FOUR_LOTHRU_SHARED_EVIDENCE_DIR` to use another folder.
 
-Evidence is stored locally in the browser (IndexedDB) until you share or export it. Nothing is uploaded to a cloud service. Shared links depend on the viewer server or exported files being available.
+## Manage guides and releases
+
+- Click **Create release** on the releases page to create a new release folder under `guides/releases/` (empty releases stay visible in the viewer).
+- Open a guide and click **Delete guide** to remove a locally imported guide from the browser library or delete a catalog guide's YAML file from `guides/releases/` through the local viewer server.
+- Click **Rename release** on the releases list or a release page to rename a release in the browser library and in the catalog's YAML files (including `supersededBy` references).
+- Click **Delete release** on a release page to remove the release folder and its guides (plus any locally imported guides for that release).
+
+Evidence is stored locally in the browser (IndexedDB), and completed runs are also written to the viewer’s local `evidence/` folder so copied run/guide evidence links keep working in a private window or another browser. Nothing is uploaded to a cloud service. Shared and private-window links depend on the viewer server or exported `shared-evidence/` files being available.
 
 ## Self-healing guides
 

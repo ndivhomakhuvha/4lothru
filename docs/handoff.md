@@ -100,10 +100,26 @@ in the overlay and are recorded in evidence. Learnings are stored in browser
   renamed or deleted (with screenshots) from the guide, evidence, and shared
   evidence pages; shared files are updated/deleted through PUT/DELETE middleware
   endpoints.
+- Completed runs are automatically persisted to the local shared-evidence
+  folder, and older browser-local runs are backfilled when their guide/evidence
+  page is opened. Copied `/g/.../evidence?run=...` guide/run links therefore
+  work in a private window without the original browser storage; single-run
+  shared links accept both one run object and `{ runs: [...] }` payloads.
 
 ### Viewer
 
 - Catalog merges built `/guides/index.json` with locally imported guides.
+- Guides can be deleted from their guide page or editor: local guides are
+  removed from the browser library, and catalog guides are removed through the
+  dev server's `DELETE /guides/releases/<release>/<guideId>.json` endpoint.
+- Releases can be created and deleted from the viewer. The dev server's
+  `POST /guides/releases` creates a release folder, `DELETE /guides/releases/<release>`
+  removes it, and `GET /__4lothru/releases` lists release folders so empty
+  releases appear in the catalog.
+- Releases can be renamed from the catalog or a release page. The dev server's
+  `PUT /guides/releases/<release>` endpoint renames the release folder, updates
+  each guide's `release` field, and updates `supersededBy` references; local
+  library guides and ticket links are re-keyed in the browser.
 - `Start Test` opens the application in a new tab with `trail`, `release`,
   `evidence=1`, `viewer`, `recording` (when enabled), ticket URL, and a `guide`
   data URL for imported guides.

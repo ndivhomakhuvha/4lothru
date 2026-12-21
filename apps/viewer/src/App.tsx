@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { EvidenceRunSchema } from "@4lothru/guide-schema";
 import { saveEvidenceRun } from "./evidence";
+import { shareEvidenceRun } from "./shared-evidence";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
@@ -39,7 +40,13 @@ export default function App() {
           : data.run;
       const parsed = EvidenceRunSchema.safeParse(raw);
       if (!parsed.success) return;
-      void saveEvidenceRun(parsed.data).then(() => {
+      void saveEvidenceRun(parsed.data).then(async () => {
+        // Persist completed runs into the local shared-evidence folder too, so
+        // copied run/guide evidence links keep working in a private window or
+        // another browser without the original browser's IndexedDB.
+        if (parsed.data.status !== "running") {
+          await shareEvidenceRun(parsed.data).catch(() => undefined);
+        }
         window.dispatchEvent(new Event("4lothru:evidence-updated"));
       });
     }

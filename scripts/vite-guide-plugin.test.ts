@@ -33,8 +33,10 @@ interface CapturedResponse {
   body: string | undefined;
 }
 
+type HarnessRequest = string | { url: string; method?: string; body?: unknown };
+
 /** Invokes the plugin's middleware with a fake req/res and captures the response. */
-function createHarness(guidesRoot: string): (url: string) => Promise<CapturedResponse> {
+function createHarness(guidesRoot: string): (request: HarnessRequest) => Promise<CapturedResponse> {
   let middleware:
     | ((req: unknown, res: unknown, next: () => void) => Promise<void>)
     | undefined;
@@ -45,11 +47,19 @@ function createHarness(guidesRoot: string): (url: string) => Promise<CapturedRes
     middlewares: { use: (fn: typeof middleware) => (middleware = fn) },
   } as never);
 
-  return async (url: string) => {
+  return async (request: HarnessRequest) => {
+    const options = typeof request === "string" ? { url: request } : request;
     const captured: CapturedResponse = { statusCode: 200, headers: {}, body: undefined };
     let nextCalled = false;
+    const req =
+      options.body === undefined
+        ? { url: options.url, method: options.method ?? "GET", headers: {} }
+        : Object.assign(
+            Readable.from([typeof options.body === "string" ? options.body : JSON.stringify(options.body)]),
+            { url: options.url, method: options.method ?? "POST", headers: {} },
+          );
     await middleware!(
-      { url, headers: {} },
+      req,
       {
         setHeader(name: string, value: string) {
           captured.headers[name] = value;
@@ -68,7 +78,7 @@ function createHarness(guidesRoot: string): (url: string) => Promise<CapturedRes
         nextCalled = true;
       },
     );
-    if (nextCalled) throw new Error(`Request was not handled by the middleware: ${url}`);
+    if (nextCalled) throw new Error(`Request was not handled by the middleware: ${options.url}`);
     return captured;
   };
 }
@@ -148,6 +158,141 @@ describe("guideDevServerPlugin", () => {
     const response = await request(`/guides/releases/${RELEASE}/RENAMED-GUIDE.json`);
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body!).id).toBe("RENAMED-GUIDE");
+  });
+
+  it("deletes a catalog guide file and updates the catalog", async () => {
+    const guidesRoot = setupGuides();
+    const request = createHarness(guidesRoot);
+
+    const response = await request({
+      url: `/guides/releases/${RELEASE}/RENAMED-GUIDE.json`,
+      method: "DELETE",
+    });
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual({
+      deleted: true,
+      release: RELEASE,
+      guideId: "RENAMED-GUIDE",
+    });
+    expect(existsSync(path.join(guidesRoot, RELEASE, "renamed-source.yaml"))).toBe(false);
+
+    const catalogResponse = await request("/guides/index.json");
+    expect(JSON.parse(catalogResponse.body!).map((entry: { id: string }) => entry.id)).toEqual([
+      "YAML-GUIDE",
+      "YML-GUIDE",
+    ]);
+
+    const missing = await request({
+      url: `/guides/releases/${RELEASE}/RENAMED-GUIDE.json`,
+      method: "DELETE",
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it("renames a release directory and updates release fields in guide YAML", async () => {
+    const guidesRoot = setupGuides();
+    const nextRelease = "2099.02.02";
+    const request = createHarness(guidesRoot);
+
+    const response = await request({
+      url: `/guides/releases/${RELEASE}`,
+      method: "PUT",
+      body: { release: nextRelease },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual({ release: nextRelease, renamed: 3 });
+
+    expect(existsSync(path.join(guidesRoot, RELEASE))).toBe(false);
+    expect(existsSync(path.join(guidesRoot, nextRelease))).toBe(true);
+    for (const file of ["YML-GUIDE.yml", "YAML-GUIDE.yaml", "renamed-source.yaml"]) {
+      const text = readFileSync(path.join(guidesRoot, nextRelease, file), "utf8");
+      expect(text).toContain(`release: ${nextRelease}`);
+      expect(text).not.toContain(`release: ${RELEASE}`);
+    }
+
+    const catalogResponse = await request("/guides/index.json");
+    expect(JSON.parse(catalogResponse.body!).every((entry: { release: string }) => entry.release === nextRelease)).toBe(
+      true,
+    );
+
+    const oldResponse = await request(`/guides/releases/${RELEASE}/YAML-GUIDE.json`);
+    expect(oldResponse.statusCode).toBe(404);
+  });
+
+  it("rejects renaming a release onto an existing release or to an unsafe name", async () => {
+    const guidesRoot = setupGuides();
+    mkdirSync(path.join(guidesRoot, "2099.03.03"), { recursive: true });
+    const request = createHarness(guidesRoot);
+
+    const conflict = await request({
+      url: `/guides/releases/${RELEASE}`,
+      method: "PUT",
+      body: { release: "2099.03.03" },
+    });
+    expect(conflict.statusCode).toBe(409);
+
+    const unsafe = await request({
+      url: `/guides/releases/${RELEASE}`,
+      method: "PUT",
+      body: { release: "../escape" },
+    });
+    expect(unsafe.statusCode).toBe(400);
+    expect(existsSync(path.join(guidesRoot, RELEASE))).toBe(true);
+  });
+
+  it("creates, lists, and deletes releases including empty ones", async () => {
+    const guidesRoot = setupGuides();
+    const request = createHarness(guidesRoot);
+
+    const create = await request({
+      url: "/guides/releases",
+      method: "POST",
+      body: { release: "2099.04.04" },
+    });
+    expect(create.statusCode).toBe(201);
+    expect(JSON.parse(create.body!)).toEqual({ release: "2099.04.04" });
+    expect(existsSync(path.join(guidesRoot, "2099.04.04"))).toBe(true);
+
+    const duplicate = await request({
+      url: "/guides/releases",
+      method: "POST",
+      body: { release: "2099.04.04" },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const unsafe = await request({
+      url: "/guides/releases",
+      method: "POST",
+      body: { release: "../escape" },
+    });
+    expect(unsafe.statusCode).toBe(400);
+    expect(existsSync(path.join(path.dirname(guidesRoot), "escape"))).toBe(false);
+
+    const listed = await request("/__4lothru/releases");
+    expect(listed.statusCode).toBe(200);
+    expect(JSON.parse(listed.body!).releases).toContain("2099.04.04");
+    expect(JSON.parse(listed.body!).releases).toContain(RELEASE);
+
+    const deleteEmpty = await request({
+      url: "/guides/releases/2099.04.04",
+      method: "DELETE",
+    });
+    expect(deleteEmpty.statusCode).toBe(200);
+    expect(JSON.parse(deleteEmpty.body!)).toEqual({ deleted: true, release: "2099.04.04" });
+    expect(existsSync(path.join(guidesRoot, "2099.04.04"))).toBe(false);
+
+    const deleteCatalog = await request({
+      url: `/guides/releases/${RELEASE}`,
+      method: "DELETE",
+    });
+    expect(deleteCatalog.statusCode).toBe(200);
+    expect(existsSync(path.join(guidesRoot, RELEASE))).toBe(false);
+
+    const missing = await request({
+      url: `/guides/releases/${RELEASE}`,
+      method: "DELETE",
+    });
+    expect(missing.statusCode).toBe(404);
   });
 });
 

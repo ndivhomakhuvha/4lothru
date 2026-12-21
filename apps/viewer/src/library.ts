@@ -59,6 +59,91 @@ export function removeLocalGuide(release: string, guideId: string): void {
   const store = readStorage<LocalGuideRecord>(LIBRARY_KEY);
   delete store[keyOf(release, guideId)];
   writeStorage(LIBRARY_KEY, store);
+  const tickets = readStorage<GuideTicket>(TICKETS_KEY);
+  if (keyOf(release, guideId) in tickets) {
+    delete tickets[keyOf(release, guideId)];
+    writeStorage(TICKETS_KEY, tickets);
+  }
+}
+
+/** Removes every locally imported guide and ticket link belonging to a release. */
+export function removeLocalRelease(release: string): boolean {
+  const store = readStorage<LocalGuideRecord>(LIBRARY_KEY);
+  const next: LibraryStore = {};
+  let changed = false;
+  for (const [key, record] of Object.entries(store)) {
+    const parsed = GuideSchema.safeParse(record?.guide);
+    if (parsed.success && parsed.data.release === release) {
+      changed = true;
+      continue;
+    }
+    next[key] = record;
+  }
+  if (changed) writeStorage(LIBRARY_KEY, next);
+
+  const tickets = readStorage<GuideTicket>(TICKETS_KEY);
+  const nextTickets: TicketStore = {};
+  let ticketsChanged = false;
+  for (const [key, ticket] of Object.entries(tickets)) {
+    if (key.startsWith(`${release}::`)) {
+      ticketsChanged = true;
+      continue;
+    }
+    nextTickets[key] = ticket;
+  }
+  if (ticketsChanged) writeStorage(TICKETS_KEY, nextTickets);
+
+  return changed;
+}
+
+/**
+ * Renames a release across locally imported guides, their ticket links, and
+ * supersededBy references. Returns true when at least one stored guide changed.
+ */
+export function renameLocalRelease(oldRelease: string, newRelease: string): boolean {
+  if (oldRelease === newRelease) return false;
+  const store = readStorage<LocalGuideRecord>(LIBRARY_KEY);
+  const next: LibraryStore = {};
+  let changed = false;
+
+  for (const [key, record] of Object.entries(store)) {
+    const parsed = GuideSchema.safeParse(record?.guide);
+    if (!parsed.success) {
+      next[key] = record;
+      continue;
+    }
+    let guide = parsed.data;
+    let touched = false;
+    if (guide.release === oldRelease) {
+      guide = { ...guide, release: newRelease };
+      touched = true;
+    }
+    if (guide.supersededBy?.release === oldRelease) {
+      guide = { ...guide, supersededBy: { ...guide.supersededBy, release: newRelease } };
+      touched = true;
+    }
+    if (touched) changed = true;
+    next[keyOf(guide.release, guide.id)] = touched ? { ...record, guide } : record;
+  }
+
+  if (changed) writeStorage(LIBRARY_KEY, next);
+
+  const tickets = readStorage<GuideTicket>(TICKETS_KEY);
+  const nextTickets: TicketStore = {};
+  let ticketsChanged = false;
+  for (const [key, ticket] of Object.entries(tickets)) {
+    const [ticketRelease, ...idParts] = key.split("::");
+    const guideId = idParts.join("::");
+    if (ticketRelease === oldRelease) {
+      nextTickets[keyOf(newRelease, guideId)] = ticket;
+      ticketsChanged = true;
+    } else {
+      nextTickets[key] = ticket;
+    }
+  }
+  if (ticketsChanged) writeStorage(TICKETS_KEY, nextTickets);
+
+  return changed;
 }
 
 export function localGuideCatalogEntry(guide: Guide): GuideCatalogEntry {

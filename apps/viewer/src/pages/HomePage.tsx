@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
 import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
+import CreateReleaseControl from "../components/CreateReleaseControl";
+import RenameReleaseControl from "../components/RenameReleaseControl";
+import { listCatalogReleases, renameRelease } from "../guide-admin";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function HomePage() {
+  const navigate = useNavigate();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
+  const [catalogReleases, setCatalogReleases] = useState<string[]>([]);
   const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
   const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -18,6 +23,7 @@ export default function HomePage() {
         setState("ready");
       })
       .catch(() => setState("error"));
+    void listCatalogReleases().then(setCatalogReleases);
     void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
     const refresh = () => void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
     window.addEventListener("4lothru:evidence-updated", refresh);
@@ -29,14 +35,28 @@ export default function HomePage() {
     saveSettings({ recordingEnabled: enabled });
   }
 
-  const releases = Array.from(
-    guides.reduce((groups, guide) => {
-      const current = groups.get(guide.release) ?? [];
-      current.push(guide);
-      groups.set(guide.release, current);
-      return groups;
-    }, new Map<string, GuideSummary[]>()),
-  ).sort(([a], [b]) => b.localeCompare(a));
+  async function handleRenameRelease(oldRelease: string, nextRelease: string) {
+    await renameRelease(oldRelease, nextRelease, {
+      renameCatalog: guides.some((guide) => guide.release === oldRelease && !guide.local),
+    });
+    const [loaded, loadedReleases] = await Promise.all([
+      loadGuideCatalog().catch(() => null),
+      listCatalogReleases(),
+    ]);
+    if (loaded) setGuides(loaded);
+    setCatalogReleases(loadedReleases);
+  }
+
+  const releaseGroups = guides.reduce((groups, guide) => {
+    const current = groups.get(guide.release) ?? [];
+    current.push(guide);
+    groups.set(guide.release, current);
+    return groups;
+  }, new Map<string, GuideSummary[]>());
+  for (const release of catalogReleases) {
+    if (!releaseGroups.has(release)) releaseGroups.set(release, []);
+  }
+  const releases = Array.from(releaseGroups).sort(([a], [b]) => b.localeCompare(a));
 
   return (
     <div className="catalog-page">
@@ -49,6 +69,9 @@ export default function HomePage() {
           </p>
         </div>
         <div className="header-actions">
+          <CreateReleaseControl
+            onCreated={(release) => navigate(`/releases/${encodeURIComponent(release)}`)}
+          />
           <Link className="btn btn-primary" to="/record">
             ● Record a guide
           </Link>
@@ -87,16 +110,23 @@ export default function HomePage() {
             (guide) => health.get(healthKey(guide.release, guide.id))?.lastStatus === "failed",
           ).length;
           return (
-            <Link className="guide-list-item" to={`/releases/${release}`} key={release}>
-              <div>
-                <h2>{release}</h2>
-                <p>
-                  {releaseGuides.length} guides · {new Set(releaseGuides.map((guide) => guide.application)).size} applications
-                  {failing > 0 ? ` · ${failing} failing` : ""}
-                </p>
-              </div>
-              <span>View guides →</span>
-            </Link>
+            <div className="guide-list-row" key={release}>
+              <Link className="guide-list-item" to={`/releases/${release}`}>
+                <div>
+                  <h2>{release}</h2>
+                  <p>
+                    {releaseGuides.length} guides · {new Set(releaseGuides.map((guide) => guide.application)).size} applications
+                    {failing > 0 ? ` · ${failing} failing` : ""}
+                  </p>
+                </div>
+                <span>View guides →</span>
+              </Link>
+              <RenameReleaseControl
+                release={release}
+                compact
+                onRename={(nextRelease) => handleRenameRelease(release, nextRelease)}
+              />
+            </div>
           );
         })}
       </div>

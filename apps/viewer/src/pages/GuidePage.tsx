@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   parseGuideJson,
   type EvidenceRun,
@@ -12,14 +12,16 @@ import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
 import { getLocalGuide, guideDataUrl, loadTicketLink } from "../library";
+import { deleteGuide } from "../guide-admin";
 import { listEvidenceRuns, mergeEvidenceRuns } from "../evidence";
-import { loadSharedEvidenceRuns } from "../shared-evidence";
+import { loadSharedEvidenceRuns, shareEvidenceRuns } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 
 type LoadState = "loading" | "found" | "not-found" | "network-error" | "server-error" | "invalid";
 
 export default function GuidePage() {
   const { release, guideId } = useParams<{ release: string; guideId: string }>();
+  const navigate = useNavigate();
   const [state, setState] = useState<LoadState>("loading");
   const [guide, setGuide] = useState<Guide | null>(null);
   const [issues, setIssues] = useState<GuideValidationIssue[]>([]);
@@ -31,6 +33,8 @@ export default function GuidePage() {
   const [editingRunId, setEditingRunId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [runError, setRunError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -48,7 +52,10 @@ export default function GuidePage() {
       void Promise.all([
         listEvidenceRuns({ release, guideId }),
         loadSharedEvidenceRuns({ release, guideId }).catch(() => []),
-      ]).then(([local, shared]) => {
+      ]).then(async ([local, shared]) => {
+        const sharedIds = new Set(shared.map((run) => run.id));
+        const missing = local.filter((run) => run.status !== "running" && !sharedIds.has(run.id));
+        if (missing.length > 0) await shareEvidenceRuns(missing).catch(() => undefined);
         if (!cancelled) setRuns(mergeEvidenceRuns(local, shared));
       });
     };
@@ -144,6 +151,24 @@ export default function GuidePage() {
       if (editingRunId === run.id) setEditingRunId(null);
     } catch (cause) {
       setRunError(cause instanceof Error ? cause.message : "Could not delete this run.");
+    }
+  }
+
+  async function handleDeleteGuide(): Promise<void> {
+    if (!release || !guideId) return;
+    const isLocal = Boolean(getLocalGuide(release, guideId));
+    const message = isLocal
+      ? `Delete "${guide?.title ?? guideId}" from your browser library?`
+      : `Delete "${guide?.title ?? guideId}" from the guide catalog? This removes its YAML file and cannot be undone.`;
+    if (!window.confirm(message)) return;
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      await deleteGuide(release, guideId);
+      navigate(`/releases/${encodeURIComponent(release)}`);
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : "Could not delete this guide.");
+      setDeleting(false);
     }
   }
 
@@ -332,11 +357,20 @@ export default function GuidePage() {
           </ul>
         )}
       </section>
+      {deleteError ? <p className="form-error">{deleteError}</p> : null}
       <div className="detail-links">
         <Link className="back-link" to={`/g/${release}/${guideId}/evidence`}>View evidence &amp; screenshots</Link>
         <Link className="back-link" to={`/editor/${encodeURIComponent(release ?? "")}/${encodeURIComponent(guideId ?? "")}`}>
           Edit / export YAML
         </Link>
+        <button
+          type="button"
+          className="link-button run-action-danger"
+          onClick={() => void handleDeleteGuide()}
+          disabled={deleting}
+        >
+          {deleting ? "Deleting…" : "Delete guide"}
+        </button>
       </div>
       {opened ? (
         <div className="notice notice-superseded">
