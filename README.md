@@ -4,6 +4,110 @@ Interactive guides for any application — for testers, developers, and anyone l
 
 No database, no backend, no billing. Guides are YAML, evidence screenshots stay in the browser, and a recorded guide can be shared as one YAML file.
 
+## Install in your application
+
+```bash
+npm install 4lothru
+```
+
+In an interactive terminal the install may offer to run `4lothru init` (config + optional nightly health workflow). In CI/non-interactive installs run it manually:
+
+```bash
+npx 4lothru init
+```
+
+Initialize the SDK once in your app's browser entry point:
+
+```ts
+import { Trail } from "4lothru";
+
+void Trail.init();
+```
+
+### React
+
+In `src/main.tsx` (Vite) or `src/index.tsx` (Create React App):
+
+```tsx
+import { Trail } from "4lothru";
+import { createRoot } from "react-dom/client";
+import App from "./App";
+
+void Trail.init();
+
+createRoot(document.getElementById("root")!).render(<App />);
+```
+
+### Angular
+
+In `src/main.ts`:
+
+```ts
+import { Trail } from "4lothru";
+import { bootstrapApplication } from "@angular/platform-browser";
+import { AppComponent } from "./app/app.component";
+
+void Trail.init();
+
+bootstrapApplication(AppComponent);
+```
+
+The Angular dev server serves the app shell for `/4lothru`, so you can open `http://localhost:4200/4lothru`.
+
+### Vue / Vite / Svelte
+
+Call `void Trail.init();` in your browser entry file (`src/main.ts`) before mounting your app.
+
+### Next.js and SSR frameworks
+
+Initialize in a client-only effect:
+
+```tsx
+"use client";
+
+import { useEffect } from "react";
+
+export default function FourLothruInit() {
+  useEffect(() => {
+    void import("4lothru").then(({ Trail }) => Trail.init());
+  }, []);
+  return null;
+}
+```
+
+Add it to your root layout and configure a rewrite so `/4lothru` serves the app shell:
+
+```js
+// next.config.js
+module.exports = {
+  async rewrites() {
+    return [{ source: "/4lothru", destination: "/" }];
+  },
+};
+```
+
+### Serve the built guides
+
+`4lothru build` writes `dist/index.json` and `dist/releases/`. Deploy them so the app serves them at `/guides` (or pass `guideBaseUrl` to `Trail.init()`):
+
+```bash
+npx 4lothru validate
+npx 4lothru build
+mkdir -p public/guides
+cp -R dist/index.json dist/releases public/guides/
+```
+
+For Angular apps using `src/assets`, copy to `src/assets/guides` and use `Trail.init({ guideBaseUrl: "/assets/guides" })`.
+
+The built-in catalog is then available at:
+
+```text
+http://localhost:4200/4lothru
+https://staging.example.com/4lothru
+```
+
+Each environment reads `<its own origin>/guides/index.json`. The host must serve the app HTML for `/4lothru` (SPA history fallback; add a catch-all route or rewrite for plain Node/static servers).
+
 ## Quick start
 
 ```bash
@@ -17,6 +121,24 @@ Open:
 - Demo app: http://localhost:3001
 
 Pick a release and guide, click **Start Test**, and follow the steps inside the app.
+
+### Built-in `/4lothru` catalog
+
+When the SDK is initialized with `Trail.init()`, opening the application at `/4lothru` renders the guide catalog from that environment's own `/guides/index.json`:
+
+```text
+http://localhost:3001/4lothru
+https://staging.example.com/4lothru
+```
+
+Each guide links to its start URL on the current app (or the guide's configured URL) with `?trail=&release=` added, so guide-running starts immediately. The catalog path can be changed or disabled:
+
+```ts
+Trail.init({ viewerPath: "/guides-ui" }); // custom path
+Trail.init({ viewerPath: false });        // disable the built-in catalog
+```
+
+The app's server must serve the app HTML for `/4lothru` (SPA history fallback). Deploy the built guide assets under `/guides`, or pass `guideBaseUrl` to `Trail.init()`.
 
 ## Record a guide (no manual writing)
 
