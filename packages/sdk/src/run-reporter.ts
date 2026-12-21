@@ -248,7 +248,11 @@ export class RunReporter {
         // Step evidence shows the application state, not the guide overlay. The
         // completion screen keeps the overlay so the final Exit screen is visible.
         ignoreElements: (element) =>
-          options.includeOverlay ? false : (element.classList?.contains("tg-root") ?? false),
+          options.includeOverlay
+            ? false
+            : element.classList?.contains("tg-root") ||
+              element.classList?.contains("tg-viewer-root") ||
+              false,
       });
       if (annotation) drawScreenshotAnnotation(canvas, annotation);
       if (options.outcome) drawCompletionOutcome(canvas, options.outcome === "passed");
