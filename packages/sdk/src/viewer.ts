@@ -65,7 +65,8 @@ const STYLES = `
 .tg-viewer-root code { padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .tg-viewer-actions, .tg-viewer-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .tg-viewer-actions { justify-content: flex-end; }
-.tg-viewer-release { margin-top: 28px; }
+.tg-viewer-release { margin-top: 18px; }
+.tg-viewer-release-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 24px; background: #171a26; border: 1px solid #252a3b; border-radius: 12px; }
 .tg-viewer-release-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .tg-viewer-release-title { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 18px; }
 .tg-viewer-release-count { color: #9aa1b5; font-size: 12px; font-weight: 500; }
@@ -186,19 +187,6 @@ export function normalizeGuideBaseUrl(guideBaseUrl: string | undefined): string 
   const trimmed = guideBaseUrl?.trim();
   if (!trimmed) return "/guides";
   return trimmed.replace(/\/+$/, "") || "/guides";
-}
-
-function startHref(entry: GuideCatalogEntry): string {
-  try {
-    const url = new URL(entry.startUrl, window.location.href);
-    url.searchParams.set("trail", entry.id);
-    url.searchParams.set("release", entry.release);
-    const local = entry.local ? getLocalGuide(entry.release, entry.id) : null;
-    if (local) url.searchParams.set("guide", guideDataUrl(local));
-    return url.toString();
-  } catch {
-    return entry.startUrl;
-  }
 }
 
 function downloadFile(filename: string, content: string, type: string): void {
@@ -757,15 +745,15 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   function renderHome(): void {
     const token = ++renderToken;
     const header = renderHeader(
-      "Guides",
-      "Showing guides deployed for this environment. Catalog: ",
+      "Releases",
+      "Select a release to open its guides for this environment. Catalog: ",
     );
     header.appendChild(renderTopActions());
     const nodes: Node[] = [header];
     if (createReleaseOpen) nodes.push(renderCreateReleaseForm());
 
     if (catalogStatus === "loading") {
-      nodes.push(el("p", "tg-viewer-hint", "Loading guides…"));
+      nodes.push(el("p", "tg-viewer-hint", "Loading releases…"));
     } else if (catalogStatus === "error") {
       const content = el("div", "tg-viewer-error");
       content.append(el("h2", undefined, "Unable to load guides"));
@@ -799,11 +787,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         grouped.set(entry.release, current);
       }
       if (grouped.size === 0) {
-        nodes.push(el("p", "tg-viewer-hint", "No guides are available for this environment yet."));
+        nodes.push(el("p", "tg-viewer-hint", "No releases are available for this environment yet."));
       }
       for (const [release, releaseGuides] of grouped) {
         const section = el("section", "tg-viewer-release");
-        const head = el("div", "tg-viewer-release-head");
+        const card = el("div", "tg-viewer-release-card");
         const heading = el("h2", "tg-viewer-release-title");
         heading.append(
           document.createTextNode(release),
@@ -817,42 +805,9 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           setView({ name: "release", release }),
         );
         open.dataset.release = release;
-        head.append(heading, open);
-        section.appendChild(head);
-
-        if (releaseGuides.length === 0) {
-          section.appendChild(el("p", "tg-viewer-hint", "No guides are available in this release."));
-        } else {
-          const list = el("div", "tg-viewer-list");
-          for (const guide of releaseGuides
-            .slice()
-            .sort((a, b) => `${a.title} ${a.id}`.localeCompare(`${b.title} ${b.id}`))) {
-            const link = el("a", "tg-viewer-guide");
-            link.href = startHref(guide);
-            link.dataset.guideId = guide.id;
-            link.dataset.release = guide.release;
-            const summary = el("div", "tg-viewer-guide-summary");
-            summary.append(el("h3", "tg-viewer-guide-title", guide.title));
-            const meta = el("p", "tg-viewer-guide-meta");
-            meta.append(
-              el(
-                "span",
-                undefined,
-                `${guide.id} · ${guide.application} · ${guide.stepCount} ${
-                  guide.stepCount === 1 ? "step" : "steps"
-                }`,
-              ),
-            );
-            if (guide.local) meta.appendChild(el("span", "tg-viewer-badge", "imported"));
-            if (guide.status !== "active") {
-              meta.appendChild(el("span", `tg-viewer-badge tg-viewer-badge-${guide.status}`, guide.status));
-            }
-            summary.appendChild(meta);
-            link.append(summary, el("span", "tg-viewer-guide-action", "Start guide →"));
-            list.appendChild(link);
-          }
-          section.appendChild(list);
-        }
+        open.classList.add("tg-viewer-release-link");
+        card.append(heading, open);
+        section.appendChild(card);
         nodes.push(section);
       }
     }

@@ -71,26 +71,27 @@ describe("normalizeGuideBaseUrl", () => {
 });
 
 describe("mountViewer", () => {
-  it("fetches the environment catalog and links each guide to its start URL", async () => {
+  it("fetches the environment catalog and lists releases before their guides", async () => {
     const fetchMock = mockCatalogResponse();
 
     const handle = mountViewer({});
     await handle.ready;
 
     expect(fetchMock).toHaveBeenCalledWith("/guides/index.json", { credentials: "same-origin" });
-    const links = [...document.querySelectorAll<HTMLAnchorElement>(".tg-viewer-guide")];
-    expect(links).toHaveLength(2);
+    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("Releases");
+    expect(document.body.textContent).toContain("Select a release to open its guides");
+    expect(document.querySelectorAll(".tg-viewer-guide")).toHaveLength(0);
 
-    const payment = links.find((link) => link.dataset.guideId === "PAY-1245")!;
+    const releases = [...document.querySelectorAll<HTMLButtonElement>(".tg-viewer-release-link")];
+    expect(releases.map((button) => button.dataset.release)).toEqual(["2026.08.26", "2026.06.12"]);
+    expect(releases[0]?.closest(".tg-viewer-release-card")?.textContent).toContain("1 guide");
+
+    releases[0]!.click();
+    const payment = document.querySelector<HTMLAnchorElement>(
+      '.tg-viewer-guide[data-guide-id="PAY-1245"]',
+    )!;
     expect(payment.textContent).toContain("Create a Payment");
     expect(payment.textContent).toContain("3 steps");
-    expect(new URL(payment.href).pathname).toBe("/payments/new");
-    expect(new URL(payment.href).searchParams.get("trail")).toBe("PAY-1245");
-    expect(new URL(payment.href).searchParams.get("release")).toBe("2026.08.26");
-
-    const archived = links.find((link) => link.dataset.guideId === "LEGACY-1")!;
-    expect(archived.textContent).toContain("archived");
-    expect(archived.href).toBe("https://app.example.com/old?trail=LEGACY-1&release=2026.06.12");
 
     handle.destroy();
     expect(document.getElementById("trail-viewer-root")).toBeNull();
@@ -103,7 +104,7 @@ describe("mountViewer", () => {
     await handle.ready;
 
     expect(fetchMock).toHaveBeenCalledWith("/assets/guides/index.json", { credentials: "same-origin" });
-    expect(document.body.textContent).toContain("No guides are available");
+    expect(document.body.textContent).toContain("No releases are available");
     handle.destroy();
   });
 
