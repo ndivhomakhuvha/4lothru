@@ -44,6 +44,7 @@ afterEach(() => {
   window.localStorage?.clear();
   resetViewerLibraryMemory();
   resetRepoFolderMemory();
+  delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

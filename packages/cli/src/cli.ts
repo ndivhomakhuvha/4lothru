@@ -5,6 +5,7 @@ import { runPreview } from "./preview.js";
 import { runCheck } from "./check.js";
 import { runInit } from "./init.js";
 import { runImport } from "./import.js";
+import { runApi } from "./api.js";
 
 const program = new Command();
 
@@ -83,6 +84,23 @@ program
         yes: options.yes,
         force: options.force,
         fromInstall: options.fromInstall,
+      });
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("api")
+  .description("Start the local file API used to save guides from the built-in /4lothru viewer")
+  .option("--port <port>", "Port to listen on", "4317")
+  .option("--host <host>", "Host to bind to", "127.0.0.1")
+  .action(async (options: { port?: string; host?: string }) => {
+    try {
+      await runApi({
+        port: options.port === undefined ? undefined : Number(options.port),
+        host: options.host,
       });
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);

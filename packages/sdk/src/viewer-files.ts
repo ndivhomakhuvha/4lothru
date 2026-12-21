@@ -143,6 +143,94 @@ export async function pickRepoFolder(): Promise<DirectoryHandleLike> {
   return resolveRepoReleasesHandle(selected);
 }
 
+export const DEFAULT_REPO_API_URL = "http://localhost:4317";
+
+export async function detectRepoApi(baseUrl = DEFAULT_REPO_API_URL): Promise<string | null> {
+  try {
+    const response = await fetch(`${baseUrl}/__4lothru/health`, { method: "GET" });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { ok?: unknown };
+    return body?.ok === true ? baseUrl : null;
+  } catch {
+    return null;
+  }
+}
+
+async function apiError(response: Response): Promise<Error> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    if (typeof body.error === "string" && body.error.trim()) return new Error(body.error);
+  } catch {
+    // Fall back to status message.
+  }
+  return new Error(`Local 4lothru API request failed (${response.status}).`);
+}
+
+export async function writeGuideToApi(
+  apiBaseUrl: string,
+  guide: { release: string; id: string },
+  yaml: string,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/__4lothru/guides`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ release: guide.release, id: guide.id, yaml }),
+    });
+  } catch {
+    throw new Error("Could not reach the local 4lothru API. Keep `npx 4lothru api` running.");
+  }
+  if (!response.ok) throw await apiError(response);
+  let writtenPath = guideRepoPath(guide.release, guide.id);
+  try {
+    const body = (await response.json()) as { path?: unknown };
+    if (typeof body.path === "string" && body.path) writtenPath = body.path;
+  } catch {
+    // Use the deterministic path.
+  }
+  return writtenPath;
+}
+
+export async function removeGuideFromApi(
+  apiBaseUrl: string,
+  release: string,
+  guideId: string,
+): Promise<void> {
+  await fetch(
+    `${apiBaseUrl}/__4lothru/guides/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}`,
+    { method: "DELETE" },
+  ).catch(() => undefined);
+}
+
+export async function createReleaseInApi(apiBaseUrl: string, release: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/__4lothru/releases`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ release }),
+  });
+  if (!response.ok) throw await apiError(response);
+}
+
+export async function renameReleaseInApi(
+  apiBaseUrl: string,
+  oldRelease: string,
+  newRelease: string,
+): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/__4lothru/releases/${encodeURIComponent(oldRelease)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ release: newRelease }),
+  });
+  if (!response.ok && response.status !== 404) throw await apiError(response);
+}
+
+export async function removeReleaseFromApi(apiBaseUrl: string, release: string): Promise<void> {
+  await fetch(`${apiBaseUrl}/__4lothru/releases/${encodeURIComponent(release)}`, {
+    method: "DELETE",
+  }).catch(() => undefined);
+}
+
 export function guideRepoPath(release: string, guideId: string): string {
   return `guides/releases/${release}/${guideId}.yaml`;
 }

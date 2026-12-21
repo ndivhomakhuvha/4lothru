@@ -14,12 +14,19 @@ import {
 import { deleteEvidenceRun, listEvidenceRuns, saveEvidenceRun } from "./evidence-store.js";
 import { loadGuide } from "./guide-loader.js";
 import {
+  createReleaseInApi,
+  detectRepoApi,
   guideRepoPath,
   loadRepoFolderHandle,
   pickRepoFolder,
+  removeGuideFromApi,
   removeGuideYaml,
   removeReleaseFolder,
+  removeReleaseFromApi,
+  renameReleaseInApi,
   saveRepoFolderHandle,
+  supportsRepoFolderPicker,
+  writeGuideToApi,
   writeGuideYaml,
   type DirectoryHandleLike,
 } from "./viewer-files.js";
@@ -382,17 +389,83 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   let recordConnectionHint = "";
   let editorState: EditorState | null = null;
   let repoFolder: DirectoryHandleLike | null = null;
+  let repoApiBase: string | null = null;
   let statusNotice = "";
+  const REPO_API_PREFERENCE_KEY = "4lothru:repo-api";
+
+  function repoApiPreferred(): boolean {
+    try {
+      return window.localStorage?.getItem(REPO_API_PREFERENCE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function setRepoApiPreference(enabled: boolean): void {
+    try {
+      if (enabled) window.localStorage?.setItem(REPO_API_PREFERENCE_KEY, "1");
+      else window.localStorage?.removeItem(REPO_API_PREFERENCE_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  function hasRepoDestination(): boolean {
+    return Boolean(repoFolder || repoApiBase);
+  }
 
   function repoPathFor(guide: { release: string; id: string }): string {
     return guideRepoPath(guide.release, guide.id);
   }
 
+  async function writeGuideToDestination(guide: Guide): Promise<string> {
+    const yaml = stringifyGuideYaml(guide);
+    if (repoFolder) return writeGuideYaml(repoFolder, guide, yaml);
+    if (repoApiBase) return writeGuideToApi(repoApiBase, guide, yaml);
+    throw new Error("No repo folder is connected.");
+  }
+
   async function connectRepoFolder(): Promise<void> {
     try {
+      if (!supportsRepoFolderPicker()) {
+        const apiBase = repoApiBase ?? (await detectRepoApi());
+        if (!apiBase) {
+          statusNotice =
+            "This browser cannot write directly to repo folders. Start `npx 4lothru api` in a terminal, then click Connect repo folder again. Alternatively use Download YAML + `npx 4lothru import <file>`.";
+          render();
+          return;
+        }
+        repoApiBase = apiBase;
+        setRepoApiPreference(true);
+        const existing = loadLocalGuides();
+        let savedCount = 0;
+        const failures: string[] = [];
+        for (const guide of existing) {
+          try {
+            await writeGuideToApi(apiBase, guide, stringifyGuideYaml(guide));
+            savedCount += 1;
+          } catch (error) {
+            failures.push(`${guide.id}: ${error instanceof Error ? error.message : "write failed"}`);
+          }
+        }
+        if (savedCount > 0) {
+          statusNotice = `Local 4lothru API connected. Saved ${savedCount} existing guide(s) under guides/releases. New and edited guides are also saved there automatically.`;
+          recordNotice = `Saved ${savedCount} existing guide(s) to guides/releases.`;
+        } else if (failures.length > 0) {
+          statusNotice = `Local 4lothru API connected, but some guides could not be written: ${failures.join("; ")}`;
+        } else {
+          statusNotice =
+            "Local 4lothru API connected. New and edited guides are saved under guides/releases/<release>/<id>.yaml.";
+        }
+        render();
+        return;
+      }
+
       const handle = await pickRepoFolder();
       await saveRepoFolderHandle(handle);
       repoFolder = handle;
+      repoApiBase = null;
+      setRepoApiPreference(false);
       const existing = loadLocalGuides();
       let savedCount = 0;
       const failures: string[] = [];
@@ -426,11 +499,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
 
   function persistGuide(guide: Guide): Promise<string | null> {
     saveLocalGuide(guide);
-    if (!repoFolder) {
+    if (!hasRepoDestination()) {
       statusNotice = `Saved "${guide.title}" to the browser library. Connect a repo folder to write ${repoPathFor(guide)}.`;
       return Promise.resolve(null);
     }
-    return writeGuideYaml(repoFolder, guide, stringifyGuideYaml(guide))
+    return writeGuideToDestination(guide)
       .then((writtenPath) => {
         statusNotice = `Saved "${guide.title}" to ${writtenPath} and the browser library.`;
         return writtenPath;
@@ -693,7 +766,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       button("Import YAML", "tg-btn tg-btn-secondary", () => openEditor()),
       button("Evidence", "tg-btn tg-btn-secondary", () => setView({ name: "evidence" })),
       button(
-        repoFolder ? "Change repo folder" : "Connect repo folder",
+        hasRepoDestination() ? "Change repo folder" : "Connect repo folder",
         "tg-btn tg-btn-secondary",
         () => {
           void connectRepoFolder();
@@ -743,6 +816,16 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
               statusNotice = `Release "${release}" ready in guides/releases/${release}.`;
             })
             .catch(() => undefined);
+        } else if (repoApiBase) {
+          void createReleaseInApi(repoApiBase, release)
+            .then(() => {
+              statusNotice = `Release "${release}" ready in guides/releases/${release}.`;
+            })
+            .catch((error: unknown) => {
+              statusNotice = `Release "${release}" added in the viewer, but could not create the folder: ${
+                error instanceof Error ? error.message : "API request failed"
+              }`;
+            });
         }
         createReleaseOpen = false;
         createReleaseError = "";
@@ -779,11 +862,19 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         if (next !== release) {
           renameLocalRelease(release, next);
           statusNotice = `Renamed release "${release}" to "${next}".`;
-          void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ release: next }),
-          }).catch(() => undefined);
+          if (repoApiBase) {
+            void renameReleaseInApi(repoApiBase, release, next).catch((error: unknown) => {
+              statusNotice = `Renamed in the viewer, but could not rename the folder: ${
+                error instanceof Error ? error.message : "API request failed"
+              }`;
+            });
+          } else {
+            void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ release: next }),
+            }).catch(() => undefined);
+          }
         }
         renamingRelease = null;
         renameError = "";
@@ -804,6 +895,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     hideLocalRelease(release);
     remoteEntries = remoteEntries.filter((entry) => entry.release !== release);
     if (repoFolder) void removeReleaseFolder(repoFolder, release);
+    if (repoApiBase) void removeReleaseFromApi(repoApiBase, release);
     void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
       () => undefined,
     );
@@ -1097,6 +1189,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
             ).catch(() => undefined);
           }
           if (repoFolder) void removeGuideYaml(repoFolder, release, guideId);
+          if (repoApiBase) void removeGuideFromApi(repoApiBase, release, guideId);
           statusNotice = `Deleted guide "${guideId}" from the viewer.`;
           setView({ name: "release", release });
         }),
@@ -1289,7 +1382,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       );
     }
     actions.append(button("Import YAML instead", "tg-btn tg-btn-secondary", () => openEditor()));
-    if (!repoFolder) {
+    if (!hasRepoDestination()) {
       actions.appendChild(
         button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
           void connectRepoFolder();
@@ -1463,7 +1556,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       render();
     });
     footer.append(save, download);
-    if (!repoFolder) {
+    if (!hasRepoDestination()) {
       footer.appendChild(
         button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
           void connectRepoFolder();
@@ -1487,6 +1580,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
             ).catch(() => undefined);
           }
           if (repoFolder) void removeGuideYaml(repoFolder, state.release!, state.guideId!);
+          if (repoApiBase) void removeGuideFromApi(repoApiBase, state.release!, state.guideId!);
           statusNotice = `Deleted guide "${state.guideId}" from the viewer.`;
           setView({ name: "release", release: state.release! });
         }),
@@ -1646,6 +1740,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     loadRepoFolderHandle().then((handle) => {
       if (handle) repoFolder = handle;
     }),
+    repoApiPreferred()
+      ? detectRepoApi().then((apiBase) => {
+          if (apiBase) repoApiBase = apiBase;
+        })
+      : Promise.resolve(),
   ]).then(() => {
     if (!destroyed) render();
   });
