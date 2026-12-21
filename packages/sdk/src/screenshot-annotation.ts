@@ -86,6 +86,9 @@ export function drawScreenshotAnnotation(
   if (typeof canvas.getContext !== "function" || canvas.width <= 0 || canvas.height <= 0) return;
   const context = canvas.getContext("2d");
   if (!context) return;
+  // html2canvas leaves its device-pixel-ratio scale transform on the context.
+  // Annotation coordinates below are already in canvas pixels, so reset it.
+  context.setTransform(1, 0, 0, 1, 0, 0);
 
   const body = document.body;
   const documentElement = document.documentElement;
@@ -222,6 +225,8 @@ export function drawCompletionOutcome(canvas: HTMLCanvasElement, passed: boolean
   if (typeof canvas.getContext !== "function" || canvas.width <= 0 || canvas.height <= 0) return;
   const context = canvas.getContext("2d");
   if (!context) return;
+  // The canvas may still carry html2canvas's devicePixelRatio transform.
+  context.setTransform(1, 0, 0, 1, 0, 0);
 
   const unit = Math.max(1, Math.min(canvas.width, canvas.height) / 720);
   const centerX = canvas.width / 2;

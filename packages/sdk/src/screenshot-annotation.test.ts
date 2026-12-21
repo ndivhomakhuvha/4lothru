@@ -76,6 +76,7 @@ describe("screenshot annotations", () => {
       fillStyle: "",
       font: "",
       textBaseline: "",
+      setTransform: vi.fn(),
       save: vi.fn(),
       restore: vi.fn(),
       setLineDash: vi.fn(),
@@ -100,6 +101,7 @@ describe("screenshot annotations", () => {
       label: "Click here",
     });
 
+    expect(context.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
     expect(context.lineTo).toHaveBeenCalled();
     expect(fillText).toHaveBeenCalledWith("Click here", expect.any(Number), expect.any(Number));
   });
@@ -114,6 +116,7 @@ describe("screenshot annotations", () => {
       fillStyle: "",
       save: vi.fn(),
       restore: vi.fn(),
+      setTransform: vi.fn(),
       beginPath: vi.fn(),
       arc: vi.fn(),
       moveTo: vi.fn(),
@@ -131,6 +134,7 @@ describe("screenshot annotations", () => {
 
     drawCompletionOutcome(canvas, true);
 
+    expect(context.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
     expect(context.arc).toHaveBeenCalledWith(640, 360, expect.any(Number), 0, Math.PI * 2);
     expect(strokedColors).toContain("#16a34a");
     expect(strokedColors).not.toContain("#dc2626");
@@ -147,6 +151,7 @@ describe("screenshot annotations", () => {
       fillStyle: "",
       save: vi.fn(),
       restore: vi.fn(),
+      setTransform: vi.fn(),
       beginPath: vi.fn(),
       arc: vi.fn(),
       moveTo: vi.fn(),
