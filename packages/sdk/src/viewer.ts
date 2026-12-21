@@ -48,6 +48,8 @@ const STYLES = `
   inset: 0;
   z-index: 2147483647;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: #0f111a;
   color: #f4f5f7;
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

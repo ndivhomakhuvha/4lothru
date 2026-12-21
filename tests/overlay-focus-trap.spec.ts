@@ -145,17 +145,29 @@ test.describe("Overlay keyboard focus trap", () => {
     await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   });
 
-  test("body scrolling is locked while the guide is active", async ({ page }) => {
+  test("page can scroll while the guide is active and the spotlight follows the target", async ({ page }) => {
     await page.goto(AMOUNT_GUIDE_URL);
+    await page.evaluate(() => {
+      const spacer = document.createElement("div");
+      spacer.style.height = "1800px";
+      document.body.appendChild(spacer);
+    });
 
     await expect(page.locator(".tg-panel")).toBeVisible();
-    const overflow = await page.evaluate(() => document.body.style.overflow);
-    expect(overflow).toBe("hidden");
+    expect(await page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(100, 300);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+    const spotlightBox = await page.locator(".tg-spotlight").boundingBox();
+    const amountBox = await page.locator("#amount").boundingBox();
+    expect(spotlightBox).not.toBeNull();
+    expect(amountBox).not.toBeNull();
+    expect(Math.abs(spotlightBox!.y - (amountBox!.y - 6))).toBeLessThan(20);
 
     await page.keyboard.press("Escape");
     await expect(page.locator(".tg-panel")).toHaveCount(0);
-
-    const restoredOverflow = await page.evaluate(() => document.body.style.overflow);
-    expect(restoredOverflow).not.toBe("hidden");
   });
 });
