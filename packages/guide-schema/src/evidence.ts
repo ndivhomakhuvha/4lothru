@@ -46,6 +46,8 @@ export const EvidenceRunSchema = z
     totalSteps: z.number().int().nonnegative().optional(),
     startedAt: z.string(),
     completedAt: z.string().optional(),
+    /** Final screen shown when the guide completes (or the tester exits at the last step). */
+    completionScreenshot: z.string().optional(),
     steps: z.array(EvidenceStepSchema),
     sourceOrigin: z.string().optional(),
   })

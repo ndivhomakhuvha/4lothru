@@ -384,6 +384,26 @@ export default function EvidencePage() {
                   </div>
                 ))}
               </div>
+              {run.completionScreenshot ? (
+                <div className="evidence-completion">
+                  <div className="evidence-step-header">
+                    <strong>Completion</strong>
+                    <span className="health-badge health-passed">passed</span>
+                  </div>
+                  <div className="screenshot-wrap">
+                    <img
+                      src={run.completionScreenshot}
+                      alt={`Completion screen for ${run.title ?? run.guideId}`}
+                    />
+                    <a
+                      href={run.completionScreenshot}
+                      download={`${run.id}-completion.jpg`}
+                    >
+                      Download screenshot
+                    </a>
+                  </div>
+                </div>
+              ) : null}
             </article>
           );
         })}

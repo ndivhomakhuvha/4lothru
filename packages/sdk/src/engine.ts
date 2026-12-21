@@ -52,6 +52,7 @@ export class TrailEngine implements TrailHandle {
   private currentStepHealed: { healed?: boolean; healedTarget?: Record<string, unknown> } = {};
   private lastResolution: ResolveResult | null = null;
   private destroyed = false;
+  private tearingDown = false;
 
   constructor(options: EngineOptions) {
     this.guide = options.guide;
@@ -80,7 +81,7 @@ export class TrailEngine implements TrailHandle {
   }
 
   next(): void {
-    if (this.destroyed || !this.currentStepComplete || this.advancing) return;
+    if (this.destroyed || this.tearingDown || !this.currentStepComplete || this.advancing) return;
     this.cancelWait?.();
     this.currentStepReported = true;
     const fromIndex = this.state.currentIndex;
@@ -113,7 +114,7 @@ export class TrailEngine implements TrailHandle {
   }
 
   back(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.tearingDown) return;
     this.cancelWait?.();
     this.state.back();
     this.activateCurrentStep();
@@ -121,7 +122,7 @@ export class TrailEngine implements TrailHandle {
 
   /** Restart the guide from step 1, e.g. after a refresh lost the page state. */
   startOver(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.tearingDown) return;
     this.cancelWait?.();
     this.state.reset();
     this.activateCurrentStep();
@@ -140,7 +141,8 @@ export class TrailEngine implements TrailHandle {
   }
 
   private teardown(returnToViewer: boolean): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.tearingDown) return;
+    this.tearingDown = true;
     if (this.currentStepComplete && !this.currentStepReported) {
       this.currentStepReported = true;
       void this.reporter?.stepPassed(this.state.currentStep, this.state.currentIndex, {
@@ -151,8 +153,9 @@ export class TrailEngine implements TrailHandle {
     clearCheckpoint();
     clearActiveGuide();
     const result = this.completedRun ? this.reporter?.flush() : this.reporter?.exited();
-    this.destroy();
     void Promise.resolve(result).then((runId) => {
+      // Keep the overlay mounted until the final/exit screenshot has been taken.
+      this.destroy();
       if (returnToViewer && this.runViewerUrl) {
         const viewer = this.runViewerUrl.replace(/\/$/, "");
         // Always return the tester to the viewer's evidence page for this guide.
@@ -486,8 +489,8 @@ export class TrailEngine implements TrailHandle {
     clearCheckpoint();
     clearActiveGuide();
     this.completedRun = true;
-    this.reporter?.completed();
     this.overlay.renderComplete(this.guide.title, this.state.total, () => this.restart());
+    void this.reporter?.completed();
   }
 
   private restart(): void {

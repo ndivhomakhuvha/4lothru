@@ -139,7 +139,7 @@ If the tester is already logged in, steps with an unmet `when` condition are mar
 
 ## Evidence and tickets
 
-When a guide runs from the viewer, every completed step captures a screenshot automatically. Captured screenshots include a red arrow, dashed target outline, and action/value label (for example `Input: 1000` or `Click here`) pointing at the step target; this annotation is added only to the evidence image, not the live application. The last step is also captured when you exit after completing it, even if you press Exit instead of Finish.
+When a guide runs from the viewer, every completed step captures a screenshot automatically. Captured screenshots include a red arrow, dashed target outline, and action/value label (for example `Input: 1000` or `Click here`) pointing at the step target; this annotation is added only to the evidence image, not the live application. The last step is also captured when you exit after completing it, even if you press Exit instead of Finish. The final completion screen — the one with the **Exit** button shown just after a run — is captured as a separate completion screenshot, including the guide panel and an arrow pointing at Exit. A large green checkmark is drawn in the center when every step passed, or a large red X when the run failed.
 
 - View evidence on the guide page or at `/evidence`.
 - Each guide page lists every recorded run, with its status, timestamp, step count, screenshot count, and a link to that run’s evidence. Locally shared runs are included alongside browser-local runs. Runs can be renamed or deleted with their evidence from the guide page, evidence page, or shared evidence page.

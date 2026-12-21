@@ -74,7 +74,11 @@ in the overlay and are recorded in evidence. Learnings are stored in browser
   opened from the viewer. Screenshots are captured before advancing to the next
   step, include an arrow/outline/label annotation pointing at the target (drawn
   on the canvas only), and exiting after completing the final step captures that
-  last step and marks the run passed.
+  last step and marks the run passed. The completion screen with the **Exit**
+  button is also captured as a run-level `completionScreenshot` (with the guide
+  overlay visible and an arrow pointing at Exit, plus a centered green check
+  for passed runs or red X for failed runs) and shown in the viewer, shared
+  evidence pages, and exported reports.
 - The viewer stores received runs in its own IndexedDB, shows them on
   `/g/<release>/<id>/evidence` and `/evidence`, supports ticket linking,
   evidence link copying, individual screenshot downloads, self-contained HTML

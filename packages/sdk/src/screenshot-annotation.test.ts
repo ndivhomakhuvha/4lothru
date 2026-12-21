@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GuideStep } from "../../guide-schema/src/index.js";
-import { createScreenshotAnnotation, drawScreenshotAnnotation } from "./screenshot-annotation.js";
+import {
+  createScreenshotAnnotation,
+  drawCompletionOutcome,
+  drawScreenshotAnnotation,
+} from "./screenshot-annotation.js";
 
 describe("screenshot annotations", () => {
   afterEach(() => {
@@ -98,5 +102,72 @@ describe("screenshot annotations", () => {
 
     expect(context.lineTo).toHaveBeenCalled();
     expect(fillText).toHaveBeenCalledWith("Click here", expect.any(Number), expect.any(Number));
+  });
+
+  it("draws a big green checkmark in the center for a passed run", () => {
+    const strokedColors: string[] = [];
+    const context = {
+      lineCap: "",
+      lineJoin: "",
+      lineWidth: 1,
+      strokeStyle: "",
+      fillStyle: "",
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(function (this: { strokeStyle: string }) {
+        strokedColors.push(this.strokeStyle);
+      }),
+    };
+    const canvas = {
+      width: 1280,
+      height: 720,
+      getContext: vi.fn(() => context),
+    } as unknown as HTMLCanvasElement;
+
+    drawCompletionOutcome(canvas, true);
+
+    expect(context.arc).toHaveBeenCalledWith(640, 360, expect.any(Number), 0, Math.PI * 2);
+    expect(strokedColors).toContain("#16a34a");
+    expect(strokedColors).not.toContain("#dc2626");
+    expect(context.lineTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws a big red X in the center for a failed run", () => {
+    const strokedColors: string[] = [];
+    const context = {
+      lineCap: "",
+      lineJoin: "",
+      lineWidth: 1,
+      strokeStyle: "",
+      fillStyle: "",
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(function (this: { strokeStyle: string }) {
+        strokedColors.push(this.strokeStyle);
+      }),
+    };
+    const canvas = {
+      width: 1280,
+      height: 720,
+      getContext: vi.fn(() => context),
+    } as unknown as HTMLCanvasElement;
+
+    drawCompletionOutcome(canvas, false);
+
+    expect(context.arc).toHaveBeenCalledWith(640, 360, expect.any(Number), 0, Math.PI * 2);
+    expect(strokedColors).toContain("#dc2626");
+    expect(strokedColors).not.toContain("#16a34a");
+    expect(context.moveTo).toHaveBeenCalledTimes(2);
+    expect(context.lineTo).toHaveBeenCalledTimes(2);
   });
 });

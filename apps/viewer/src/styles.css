@@ -596,11 +596,16 @@ code {
   gap: 14px;
 }
 
-.evidence-step {
+.evidence-step,
+.evidence-completion {
   padding: 14px;
   background: #0f111a;
   border: 1px solid #252a3b;
   border-radius: 10px;
+}
+
+.evidence-completion {
+  margin-top: 14px;
 }
 
 .evidence-step-header {

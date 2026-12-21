@@ -36,12 +36,18 @@ test.describe("Evidence capture and self-healing", () => {
                 const tx = db.transaction("runs", "readonly");
                 const getAll = tx.objectStore("runs").getAll();
                 getAll.onsuccess = () => {
-                  const runs = getAll.result as Array<{ guideId?: string; status?: string; steps?: unknown[] }>;
+                  const runs = getAll.result as Array<{
+                    guideId?: string;
+                    status?: string;
+                    completionScreenshot?: string;
+                    steps?: unknown[];
+                  }>;
                   resolve(
                     runs.some(
                       (run) =>
                         run.guideId === "PAY-1245" &&
                         run.status === "passed" &&
+                        Boolean(run.completionScreenshot) &&
                         (run.steps?.length ?? 0) === 4 &&
                         (run.steps as Array<{ screenshot?: string }>).every((step) => Boolean(step.screenshot)),
                     ),
@@ -54,10 +60,16 @@ test.describe("Evidence capture and self-healing", () => {
       )
       .toBe(true);
 
+    // Clicking Exit on the completion screen records that final screen before
+    // returning the tester to the viewer's evidence page.
+    await popup.getByRole("button", { name: "Exit" }).click();
+    await expect(popup).toHaveURL(/\/g\/2026\.08\.26\/PAY-1245\/evidence\?run=/);
+
     await page.goto("http://localhost:5173/g/2026.08.26/PAY-1245/evidence?run=latest");
     await expect(page.getByRole("heading", { name: "Create a Payment", exact: true })).toBeVisible();
     await expect(page.locator(".evidence-step")).toHaveCount(4);
     await expect(page.locator(".evidence-step img")).toHaveCount(4);
+    await expect(page.locator(".evidence-completion img")).toHaveCount(1);
     await expect(page.locator('a[href="https://jira.example.com/browse/PAY-1245"]').first()).toBeVisible();
     await expect(page.getByText("feature: Payments")).toBeVisible();
   });

@@ -216,3 +216,43 @@ export function drawScreenshotAnnotation(
   context.fillText(annotation.label, boxX + paddingX, boxY + paddingY);
   context.restore();
 }
+
+/** Draws a large pass (green check) or fail (red X) mark in the center of a completion screenshot. */
+export function drawCompletionOutcome(canvas: HTMLCanvasElement, passed: boolean): void {
+  if (typeof canvas.getContext !== "function" || canvas.width <= 0 || canvas.height <= 0) return;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+
+  const unit = Math.max(1, Math.min(canvas.width, canvas.height) / 720);
+  const centerX = canvas.width / 2;
+  const centerY = canvas.height / 2;
+  const radius = 110 * unit;
+  const color = passed ? "#16a34a" : "#dc2626";
+
+  context.save();
+  context.beginPath();
+  context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+  context.fillStyle = "rgba(255, 255, 255, 0.94)";
+  context.fill();
+  context.lineWidth = 8 * unit;
+  context.strokeStyle = color;
+  context.stroke();
+
+  context.beginPath();
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.lineWidth = 22 * unit;
+  context.strokeStyle = color;
+  if (passed) {
+    context.moveTo(centerX - 52 * unit, centerY + 4 * unit);
+    context.lineTo(centerX - 14 * unit, centerY + 42 * unit);
+    context.lineTo(centerX + 58 * unit, centerY - 38 * unit);
+  } else {
+    context.moveTo(centerX - 44 * unit, centerY - 44 * unit);
+    context.lineTo(centerX + 44 * unit, centerY + 44 * unit);
+    context.moveTo(centerX + 44 * unit, centerY - 44 * unit);
+    context.lineTo(centerX - 44 * unit, centerY + 44 * unit);
+  }
+  context.stroke();
+  context.restore();
+}

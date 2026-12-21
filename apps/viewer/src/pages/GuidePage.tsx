@@ -264,7 +264,8 @@ export default function GuidePage() {
         ) : (
           <ul className="run-history-list">
             {runs.map((run) => {
-              const screenshots = run.steps.filter((step) => step.screenshot).length;
+              const screenshots =
+                run.steps.filter((step) => step.screenshot).length + (run.completionScreenshot ? 1 : 0);
               const passedSteps = run.steps.filter((step) => step.status === "passed").length;
               const editing = editingRunId === run.id;
               return (
