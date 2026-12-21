@@ -143,7 +143,7 @@ http://localhost:3001/4lothru
 https://staging.example.com/4lothru
 ```
 
-The built-in viewer includes the local viewer actions: create/rename/delete releases, record a guide against the app, import/validate/download YAML guides, inspect/rename/delete evidence runs and screenshots, and open release/guide detail pages. Guide and evidence data are stored in the browser (localStorage/IndexedDB), so no separate viewer server is required.
+The built-in viewer includes the local viewer actions: create/rename/delete releases, record a guide against the app, import/validate/download YAML guides, connect a repo folder to save recorded/imported/edited guides directly to `guides/releases/<release>/<id>.yaml`, inspect/rename/delete evidence runs and screenshots, and open release/guide detail pages. Guide and evidence data are stored in the browser (localStorage/IndexedDB), so no separate viewer server is required. Connecting a repo folder uses the browser File System Access API; without it, use **Download YAML** + `npx 4lothru import <file>`.
 
 Each guide links to its start URL on the current app (or the guide's configured URL) with `?trail=&release=` added, so guide-running starts immediately. The viewer path can be changed or disabled:
 

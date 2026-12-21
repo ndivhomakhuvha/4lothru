@@ -14,6 +14,16 @@ import {
 import { deleteEvidenceRun, listEvidenceRuns, saveEvidenceRun } from "./evidence-store.js";
 import { loadGuide } from "./guide-loader.js";
 import {
+  guideRepoPath,
+  loadRepoFolderHandle,
+  pickRepoFolder,
+  removeGuideYaml,
+  removeReleaseFolder,
+  saveRepoFolderHandle,
+  writeGuideYaml,
+  type DirectoryHandleLike,
+} from "./viewer-files.js";
+import {
   addLocalRelease,
   getLocalGuide,
   guideDataUrl,
@@ -377,6 +387,71 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   let recordError = "";
   let recordConnectionHint = "";
   let editorState: EditorState | null = null;
+  let repoFolder: DirectoryHandleLike | null = null;
+  let statusNotice = "";
+
+  function repoPathFor(guide: { release: string; id: string }): string {
+    return guideRepoPath(guide.release, guide.id);
+  }
+
+  async function connectRepoFolder(): Promise<void> {
+    try {
+      const handle = await pickRepoFolder();
+      await saveRepoFolderHandle(handle);
+      repoFolder = handle;
+      const existing = loadLocalGuides();
+      let savedCount = 0;
+      const failures: string[] = [];
+      for (const guide of existing) {
+        try {
+          await writeGuideYaml(handle, guide, stringifyGuideYaml(guide));
+          savedCount += 1;
+        } catch (error) {
+          failures.push(`${guide.id}: ${error instanceof Error ? error.message : "write failed"}`);
+        }
+      }
+      if (savedCount > 0) {
+        statusNotice = `Repo folder connected. Saved ${savedCount} existing guide(s) under guides/releases. New and edited guides are also saved there automatically.`;
+        recordNotice = `Saved ${savedCount} existing guide(s) to guides/releases.`;
+      } else if (failures.length > 0) {
+        statusNotice = `Repo folder connected, but some guides could not be written: ${failures.join("; ")}`;
+      } else {
+        statusNotice =
+          "Repo folder connected. New and edited guides are saved under guides/releases/<release>/<id>.yaml.";
+      }
+      render();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      statusNotice =
+        error instanceof Error
+          ? error.message
+          : "Could not connect a repo folder. Use Download YAML and run `npx 4lothru import <file>`.";
+      render();
+    }
+  }
+
+  function persistGuide(guide: Guide): Promise<string | null> {
+    saveLocalGuide(guide);
+    if (!repoFolder) {
+      statusNotice = `Saved "${guide.title}" to the browser library. Connect a repo folder to write ${repoPathFor(guide)}.`;
+      return Promise.resolve(null);
+    }
+    return writeGuideYaml(repoFolder, guide, stringifyGuideYaml(guide))
+      .then((writtenPath) => {
+        statusNotice = `Saved "${guide.title}" to ${writtenPath} and the browser library.`;
+        return writtenPath;
+      })
+      .catch((error: unknown) => {
+        statusNotice = `Saved "${guide.title}" to the browser library, but could not write ${repoPathFor(
+          guide,
+        )}: ${error instanceof Error ? error.message : "file write failed"}.`;
+        return null;
+      });
+  }
+
+  function statusNoticeNode(): HTMLElement | null {
+    return statusNotice ? el("div", "tg-notice", statusNotice) : null;
+  }
 
   function allEntries(): GuideCatalogEntry[] {
     const merged = new Map<string, GuideCatalogEntry>();
@@ -468,12 +543,18 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         .join("\n")}`;
       return;
     }
-    saveLocalGuide(parsed.data);
+    const guide = parsed.data;
     if (activeRecording) {
-      activeRecording.saved = parsed.data;
+      activeRecording.saved = guide;
       activeRecording.state = "stopped";
     }
-    recordNotice = `Saved "${parsed.data.title}" to your browser library.`;
+    recordNotice = `Saved "${guide.title}" to your browser library.`;
+    void persistGuide(guide).then((writtenPath) => {
+      recordNotice = writtenPath
+        ? `Saved "${guide.title}" to ${writtenPath} and your browser library.`
+        : `Saved "${guide.title}" to your browser library. Connect a repo folder to save YAML files under guides/releases.`;
+      if (view.name === "record") render();
+    });
   }
 
   function startRecordingInPopup(): void {
@@ -589,6 +670,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     hintNode.append(document.createTextNode(hint));
     if (includeCatalogCode) hintNode.append(el("code", undefined, catalogUrl));
     titleWrap.append(hintNode);
+    const notice = statusNoticeNode();
+    if (notice) titleWrap.appendChild(notice);
     header.append(titleWrap);
     return header;
   }
@@ -606,6 +689,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       }),
       button("Import YAML", "tg-btn tg-btn-secondary", () => openEditor()),
       button("Evidence", "tg-btn tg-btn-secondary", () => setView({ name: "evidence" })),
+      button(
+        repoFolder ? "Change repo folder" : "Connect repo folder",
+        "tg-btn tg-btn-secondary",
+        () => {
+          void connectRepoFolder();
+        },
+      ),
     );
     const label = el("label", "tg-settings-toggle");
     const input = el("input");
@@ -643,6 +733,14 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       try {
         const release = normalizeReleaseName(input.value);
         addLocalRelease(release);
+        if (repoFolder) {
+          void repoFolder
+            .getDirectoryHandle(release, { create: true })
+            .then(() => {
+              statusNotice = `Release "${release}" ready in guides/releases/${release}.`;
+            })
+            .catch(() => undefined);
+        }
         createReleaseOpen = false;
         createReleaseError = "";
         setView({ name: "release", release });
@@ -827,6 +925,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
             return;
           }
           removeLocalRelease(release);
+          if (repoFolder) void removeReleaseFolder(repoFolder, release);
           void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
             () => undefined,
           );
@@ -912,6 +1011,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       }
 
       const header = el("div");
+      const notice = statusNoticeNode();
+      if (notice) header.appendChild(notice);
       const titleRow = el("div", "tg-viewer-inline-actions");
       titleRow.append(
         el("h1", "tg-viewer-title", guide.title),
@@ -984,6 +1085,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
               { method: "DELETE" },
             ).catch(() => undefined);
           }
+          if (repoFolder) void removeGuideYaml(repoFolder, release, guideId);
           setView({ name: "release", release });
         }),
       );
@@ -1089,6 +1191,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const recordStatus = statusNoticeNode();
+    if (recordStatus) nodes.push(recordStatus);
 
     const form = el("div", "tg-viewer-card tg-viewer-form-grid");
     const addField = (
@@ -1173,6 +1277,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       );
     }
     actions.append(button("Import YAML instead", "tg-btn tg-btn-secondary", () => openEditor()));
+    if (!repoFolder) {
+      actions.appendChild(
+        button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
+          void connectRepoFolder();
+        }),
+      );
+    }
     nodes.push(actions);
 
     if (recordError) nodes.push(el("p", "tg-form-error", recordError));
@@ -1266,6 +1377,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const editorStatus = statusNoticeNode();
+    if (editorStatus) nodes.push(editorStatus);
 
     const actions = el("div", "tg-viewer-inline-actions");
     actions.style.marginBottom = "12px";
@@ -1319,8 +1432,12 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         render();
         return;
       }
-      saveLocalGuide(guide);
-      setView({ name: "guide", release: guide.release, guideId: guide.id });
+      void persistGuide(guide).then((writtenPath) => {
+        if (writtenPath) {
+          statusNotice = `Saved "${guide.title}" to ${writtenPath} and the browser library.`;
+        }
+        setView({ name: "guide", release: guide.release, guideId: guide.id });
+      });
     });
     save.disabled = state.loading;
     const download = button("Download YAML", "tg-btn tg-btn-secondary", () => {
@@ -1334,6 +1451,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       render();
     });
     footer.append(save, download);
+    if (!repoFolder) {
+      footer.appendChild(
+        button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
+          void connectRepoFolder();
+        }),
+      );
+    }
     if (state.release && state.guideId) {
       footer.appendChild(
         button("Delete guide", "tg-btn tg-btn-secondary tg-btn-danger", () => {
@@ -1346,6 +1470,7 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
               { method: "DELETE" },
             ).catch(() => undefined);
           }
+          if (repoFolder) void removeGuideYaml(repoFolder, state.release!, state.guideId!);
           setView({ name: "release", release: state.release! });
         }),
       );
@@ -1382,6 +1507,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const evidenceStatus = statusNoticeNode();
+    if (evidenceStatus) nodes.push(evidenceStatus);
     const container = el("div", "tg-evidence-list");
     container.appendChild(el("p", "tg-viewer-hint", "Loading evidence…"));
     nodes.push(container);
@@ -1497,7 +1624,12 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     if (view.name === "home") render();
   }
 
-  const ready = loadCatalog().then(() => {
+  const ready = Promise.all([
+    loadCatalog(),
+    loadRepoFolderHandle().then((handle) => {
+      if (handle) repoFolder = handle;
+    }),
+  ]).then(() => {
     if (!destroyed) render();
   });
 

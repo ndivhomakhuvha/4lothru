@@ -188,10 +188,11 @@ The built-in viewer also includes the local viewer actions:
 - **Create release** / **Rename release** / **Delete release** — manage releases in the browser library (and best-effort sync with a local viewer server when present).
 - **Record a guide** — opens your application with the recorder query parameters, captures steps from a popup, and saves the guide to the browser library.
 - **Import YAML** — paste or import a guide, validate it, save it locally, or download YAML.
+- **Connect repo folder** — pick your project root (or `guides/` / `guides/releases/`) once using the browser File System Access API. New, recorded, imported, edited, and already-saved browser-library guides are then written as YAML under `guides/releases/<release>/<id>.yaml` automatically. Deleting a guide/release removes the corresponding file/folder too.
 - **Evidence** — inspect locally saved runs and screenshots, rename/delete runs, and download JSON or an HTML report.
 - **Open release** — inspect a release, its guides, guide details, tickets, and run history before running a guide.
 
-Everything works from the app's own origin with browser-local storage; no separate viewer server or database is required.
+Everything works from the app's own origin with browser-local storage; no separate viewer server or database is required. Browsers without directory-picker support can still save to the browser library and use **Download YAML** + `npx 4lothru import <file>` to write into `guides/releases/`.
 
 Each guide links to its start URL with `?trail=<guideId>&release=<release>` added, so clicking a guide starts it in the application. Because the catalog is relative to the current origin, each environment shows the guides deployed with that environment.
 

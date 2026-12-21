@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isViewerRoute, mountViewer, normalizeGuideBaseUrl } from "./viewer.js";
+import { resetRepoFolderMemory, type DirectoryHandleLike } from "./viewer-files.js";
 import { resetViewerLibraryMemory } from "./viewer-library.js";
 
 const catalog = [
@@ -23,6 +24,10 @@ const catalog = [
   },
 ];
 
+async function flushAsync(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function mockCatalogResponse(body: unknown = catalog, ok = true, status = 200) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok,
@@ -38,6 +43,7 @@ afterEach(() => {
   document.body.style.overflow = "";
   window.localStorage?.clear();
   resetViewerLibraryMemory();
+  resetRepoFolderMemory();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -168,6 +174,7 @@ describe("mountViewer", () => {
     [...document.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent === "Save to browser library")!
       .click();
+    await flushAsync();
 
     expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("Local guide");
     expect(document.body.textContent).toContain("1 test steps");
@@ -223,6 +230,94 @@ describe("mountViewer", () => {
 
     expect(window.localStorage?.getItem("4lothru:library") ?? "REC-1").toContain("REC-1");
     expect(document.body.textContent).toContain('Saved "Recorded flow" to your browser library.');
+    handle.destroy();
+  });
+
+  it("writes a saved guide to guides/releases when a repo folder is connected", async () => {
+    mockCatalogResponse([]);
+    const files = new Map<string, string>();
+    const makeDirectory = (name: string, prefix: string): DirectoryHandleLike => ({
+      name,
+      async getDirectoryHandle(child: string, options?: { create?: boolean }) {
+        if (!options?.create && !files.has(`${prefix}/${child}`)) throw new Error("missing");
+        return makeDirectory(child, `${prefix}/${child}`);
+      },
+      async getFileHandle(file: string) {
+        return {
+          async createWritable() {
+            return {
+              async write(data: string) {
+                files.set(`${prefix}/${file}`, data);
+              },
+              async close() {},
+            };
+          },
+        };
+      },
+      async removeEntry() {},
+    });
+    const projectRoot: DirectoryHandleLike = {
+      name: "browz",
+      async getDirectoryHandle(child: string, options?: { create?: boolean }) {
+        if (child === "guides" && options?.create) {
+          return {
+            name: "guides",
+            async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+              if (name === "releases" && opts?.create) return makeDirectory("releases", "releases");
+              throw new Error("missing");
+            },
+            async getFileHandle() {
+              throw new Error("not a file");
+            },
+          };
+        }
+        throw new Error(`missing ${child}`);
+      },
+      async getFileHandle() {
+        throw new Error("not a file");
+      },
+      async removeEntry() {},
+    };
+    const showDirectoryPicker = vi.fn().mockResolvedValue(projectRoot);
+    (window as unknown as { showDirectoryPicker?: typeof showDirectoryPicker }).showDirectoryPicker =
+      showDirectoryPicker;
+
+    const handle = mountViewer({});
+    await handle.ready;
+
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Connect repo folder")!
+      .click();
+    await flushAsync();
+    expect(showDirectoryPicker).toHaveBeenCalled();
+
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Import YAML")!
+      .click();
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Guide YAML or JSON"]')!;
+    textarea.value = [
+      "id: REPO-1",
+      "title: Repo guide",
+      "application: browz",
+      "release: 2099.04.04",
+      "start:",
+      "  url: http://localhost:4200/farm",
+      "steps:",
+      "  - id: verify",
+      "    action: verify",
+      "    target:",
+      "      text: Ready",
+      "    instruction: Verify ready.",
+      "",
+    ].join("\n");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Save to browser library")!
+      .click();
+    await flushAsync();
+
+    expect(files.get("releases/2099.04.04/REPO-1.yaml")).toContain("id: REPO-1");
+    expect(document.body.textContent).toContain("guides/releases/2099.04.04/REPO-1.yaml");
     handle.destroy();
   });
 });
