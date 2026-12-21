@@ -742,6 +742,60 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     return form;
   }
 
+  function makeRenameReleaseForm(release: string, afterRename: (next: string) => void): HTMLFormElement {
+    const form = el("form", "tg-viewer-inline-actions");
+    const input = el("input", "tg-input");
+    input.type = "text";
+    input.value = release;
+    input.setAttribute("aria-label", "Release name");
+    const save = el("button", "tg-btn tg-btn-primary", "Save");
+    save.type = "submit";
+    form.append(
+      input,
+      save,
+      button("Cancel", "tg-btn tg-btn-secondary", () => {
+        renamingRelease = null;
+        renameError = "";
+        render();
+      }),
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      try {
+        const next = normalizeReleaseName(input.value);
+        if (next !== release) {
+          renameLocalRelease(release, next);
+          statusNotice = `Renamed release "${release}" to "${next}".`;
+          void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ release: next }),
+          }).catch(() => undefined);
+        }
+        renamingRelease = null;
+        renameError = "";
+        afterRename(next);
+      } catch (error) {
+        renameError = error instanceof Error ? error.message : "Could not rename release.";
+        render();
+      }
+    });
+    return form;
+  }
+
+  function deleteReleaseAction(release: string, afterDelete: () => void): void {
+    if (typeof window.confirm === "function" && !window.confirm(`Delete release "${release}" and its local guides?`)) {
+      return;
+    }
+    removeLocalRelease(release);
+    if (repoFolder) void removeReleaseFolder(repoFolder, release);
+    void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
+      () => undefined,
+    );
+    statusNotice = `Deleted release "${release}".`;
+    afterDelete();
+  }
+
   function renderHome(): void {
     const token = ++renderToken;
     const header = renderHeader(
@@ -801,12 +855,33 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
             `${releaseGuides.length} ${releaseGuides.length === 1 ? "guide" : "guides"}`,
           ),
         );
-        const open = button("Open release →", "tg-btn tg-btn-secondary", () =>
-          setView({ name: "release", release }),
-        );
-        open.dataset.release = release;
-        open.classList.add("tg-viewer-release-link");
-        card.append(heading, open);
+        const controls = el("div", "tg-viewer-inline-actions");
+        if (renamingRelease === release) {
+          controls.appendChild(
+            makeRenameReleaseForm(release, () => {
+              render();
+            }),
+          );
+        } else {
+          const open = button("Open release →", "tg-btn tg-btn-secondary", () =>
+            setView({ name: "release", release }),
+          );
+          open.dataset.release = release;
+          open.classList.add("tg-viewer-release-link");
+          controls.append(
+            open,
+            button("Rename release", "tg-btn tg-btn-secondary", () => {
+              renamingRelease = release;
+              renameError = "";
+              render();
+            }),
+            button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () =>
+              deleteReleaseAction(release, () => render()),
+            ),
+          );
+        }
+        card.append(heading, controls);
+        if (renameError && renamingRelease === release) card.appendChild(el("p", "tg-form-error", renameError));
         section.appendChild(card);
         nodes.push(section);
       }
@@ -833,43 +908,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     const admin = el("div", "tg-viewer-inline-actions");
     admin.style.marginBottom = "18px";
     if (renamingRelease === release) {
-      const form = el("form", "tg-viewer-inline-actions");
-      const input = el("input", "tg-input");
-      input.type = "text";
-      input.value = release;
-      input.setAttribute("aria-label", "Release name");
-      const save = el("button", "tg-btn tg-btn-primary", "Save");
-      save.type = "submit";
-      form.append(
-        input,
-        save,
-        button("Cancel", "tg-btn tg-btn-secondary", () => {
-          renamingRelease = null;
-          renameError = "";
-          render();
+      admin.appendChild(
+        makeRenameReleaseForm(release, (next) => {
+          setView({ name: "release", release: next });
         }),
       );
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        try {
-          const next = normalizeReleaseName(input.value);
-          if (next !== release) {
-            renameLocalRelease(release, next);
-            void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ release: next }),
-            }).catch(() => undefined);
-          }
-          renamingRelease = null;
-          renameError = "";
-          setView({ name: "release", release: next });
-        } catch (error) {
-          renameError = error instanceof Error ? error.message : "Could not rename release.";
-          render();
-        }
-      });
-      admin.appendChild(form);
     } else {
       admin.append(
         button("Rename release", "tg-btn tg-btn-secondary", () => {
@@ -877,17 +920,9 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           renameError = "";
           render();
         }),
-        button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () => {
-          if (typeof window.confirm === "function" && !window.confirm(`Delete release "${release}" and its local guides?`)) {
-            return;
-          }
-          removeLocalRelease(release);
-          if (repoFolder) void removeReleaseFolder(repoFolder, release);
-          void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
-            () => undefined,
-          );
-          setView({ name: "home" });
-        }),
+        button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () =>
+          deleteReleaseAction(release, () => setView({ name: "home" })),
+        ),
         button("● Record a guide", "tg-btn tg-btn-secondary", () => {
           if (!recordForm) recordForm = defaultRecordForm();
           recordForm.release = release;
