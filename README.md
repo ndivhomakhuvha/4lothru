@@ -10,6 +10,12 @@ No database, no backend, no billing. Guides are YAML, evidence screenshots stay 
 npm install 4lothru
 ```
 
+`npm install 4lothru` installs the latest published version. To upgrade an existing project whose `package.json` still has an older `^0.x` range, run `npm install 4lothru@latest`. To install a specific version, use `npm install 4lothru@<version>`.
+
+Newer npm versions block dependency install scripts by default and warn that `4lothru`'s `postinstall` was skipped. Run either `npm install-scripts approve 4lothru && npm rebuild 4lothru`, or run `npx 4lothru init --yes` once. `4lothru init` performs the full setup even when scripts are blocked and adds `"allowScripts": { "4lothru": true }` to `package.json` so future upgrades run the hook automatically.
+
+Setup automatically adds `Trail.init()` to detected app entry files, adds the public `/4lothru` route to Angular route tables, publishes built guides from `dist/` into `public/guides/`, and clears stale Vite/Angular dev-server caches. Restart a dev server that was already running during install so it picks up the new package version.
+
 In an interactive terminal the install may offer to run `4lothru init` (config + optional nightly health workflow). In CI/non-interactive installs run it manually:
 
 ```bash
@@ -52,7 +58,14 @@ void Trail.init();
 bootstrapApplication(AppComponent);
 ```
 
-The Angular dev server serves the app shell for `/4lothru`, so you can open `http://localhost:4200/4lothru`.
+The installer adds a public top-level `/4lothru` route to Angular route tables so wildcard or auth fallback routes do not redirect the viewer. The Angular dev server serves the app shell for `/4lothru`, so you can open `http://localhost:4200/4lothru`. For custom router files, add:
+
+```ts
+{
+  path: '4lothru',
+  pathMatch: 'full',
+},
+```
 
 ### Vue / Vite / Svelte
 
@@ -88,13 +101,11 @@ module.exports = {
 
 ### Serve the built guides
 
-`4lothru build` writes `dist/index.json` and `dist/releases/`. Deploy them so the app serves them at `/guides` (or pass `guideBaseUrl` to `Trail.init()`):
+`4lothru build` writes `dist/index.json` and `dist/releases/` and automatically syncs them into `public/guides/` so the app serves them at `/guides`. Installing or upgrading the package also syncs existing built guides from `dist/` into `public/guides/`.
 
 ```bash
 npx 4lothru validate
 npx 4lothru build
-mkdir -p public/guides
-cp -R dist/index.json dist/releases public/guides/
 ```
 
 For Angular apps using `src/assets`, copy to `src/assets/guides` and use `Trail.init({ guideBaseUrl: "/assets/guides" })`.
@@ -122,20 +133,22 @@ Open:
 
 Pick a release and guide, click **Start Test**, and follow the steps inside the app.
 
-### Built-in `/4lothru` catalog
+### Built-in `/4lothru` viewer
 
-When the SDK is initialized with `Trail.init()`, opening the application at `/4lothru` renders the guide catalog from that environment's own `/guides/index.json`:
+When the SDK is initialized with `Trail.init()`, opening the application at `/4lothru` renders the built-in viewer using that environment's own `/guides/index.json`:
 
 ```text
 http://localhost:3001/4lothru
 https://staging.example.com/4lothru
 ```
 
-Each guide links to its start URL on the current app (or the guide's configured URL) with `?trail=&release=` added, so guide-running starts immediately. The catalog path can be changed or disabled:
+The built-in viewer includes the local viewer actions: create/rename/delete releases, record a guide against the app, import/validate/download YAML guides, inspect/rename/delete evidence runs and screenshots, and open release/guide detail pages. Guide and evidence data are stored in the browser (localStorage/IndexedDB), so no separate viewer server is required.
+
+Each guide links to its start URL on the current app (or the guide's configured URL) with `?trail=&release=` added, so guide-running starts immediately. The viewer path can be changed or disabled:
 
 ```ts
 Trail.init({ viewerPath: "/guides-ui" }); // custom path
-Trail.init({ viewerPath: false });        // disable the built-in catalog
+Trail.init({ viewerPath: false });        // disable the built-in viewer
 ```
 
 The app's server must serve the app HTML for `/4lothru` (SPA history fallback). Deploy the built guide assets under `/guides`, or pass `guideBaseUrl` to `Trail.init()`.

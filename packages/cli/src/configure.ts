@@ -1,0 +1,162 @@
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import path from "node:path";
+import {
+  instrumentAngularViewerRoute,
+  instrumentFrameworkEntry,
+  type InstrumentedFile,
+  type InstrumentResult,
+} from "./instrument.js";
+
+export interface GuideSyncResult {
+  targetRoot: string | null;
+  files: string[];
+}
+
+export interface ProjectConfiguration {
+  instrumentation: InstrumentResult;
+  angularRoutes: InstrumentedFile[];
+  guides: GuideSyncResult;
+  clearedCaches: string[];
+}
+
+export interface GuideSyncOptions {
+  projectRoot?: string;
+  outputRoot?: string;
+  targetRoot?: string;
+  removeWhenMissing?: boolean;
+}
+
+function isWorkspace(cwd: string): boolean {
+  return (
+    existsSync(path.join(cwd, "pnpm-workspace.yaml")) &&
+    existsSync(path.join(cwd, "packages", "4lothru", "package.json"))
+  );
+}
+
+function listFiles(directory: string): string[] {
+  const files: string[] = [];
+  const walk = (current: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else files.push(full);
+    }
+  };
+  if (existsSync(directory)) walk(directory);
+  return files;
+}
+
+/**
+ * Copies `4lothru build` output (dist/index.json and dist/releases) into the
+ * application's served static directory, defaulting to public/guides.
+ */
+export function syncGuidesToPublic(options: GuideSyncOptions = {}): GuideSyncResult {
+  const projectRoot = path.resolve(options.projectRoot ?? process.cwd());
+  if (isWorkspace(projectRoot)) return { targetRoot: null, files: [] };
+
+  const outputRoot = path.resolve(options.outputRoot ?? path.join(projectRoot, "dist", "releases"));
+  const catalogFile = path.join(path.dirname(outputRoot), "index.json");
+  const targetRoot = path.resolve(options.targetRoot ?? path.join(projectRoot, "public", "guides"));
+  const hasCatalog = existsSync(catalogFile);
+  const hasReleases = existsSync(outputRoot);
+
+  if (!hasCatalog && !hasReleases) {
+    if (options.removeWhenMissing) {
+      rmSync(path.join(targetRoot, "index.json"), { force: true });
+      rmSync(path.join(targetRoot, "releases"), { recursive: true, force: true });
+    }
+    return { targetRoot: null, files: [] };
+  }
+
+  mkdirSync(targetRoot, { recursive: true });
+  if (hasCatalog) {
+    copyFileSync(catalogFile, path.join(targetRoot, "index.json"));
+  } else if (options.removeWhenMissing) {
+    rmSync(path.join(targetRoot, "index.json"), { force: true });
+  }
+
+  const targetReleases = path.join(targetRoot, "releases");
+  if (hasReleases) {
+    rmSync(targetReleases, { recursive: true, force: true });
+    cpSync(outputRoot, targetReleases, { recursive: true });
+  } else if (options.removeWhenMissing) {
+    rmSync(targetReleases, { recursive: true, force: true });
+  }
+
+  return { targetRoot, files: listFiles(targetRoot) };
+}
+
+/** Publishes any previously built guides already present under dist/. */
+export function syncExistingGuidesToPublic(cwd = process.cwd()): GuideSyncResult {
+  const catalogFile = path.join(cwd, "dist", "index.json");
+  const releasesRoot = path.join(cwd, "dist", "releases");
+  if (!existsSync(catalogFile) && !existsSync(releasesRoot)) {
+    return { targetRoot: null, files: [] };
+  }
+  return syncGuidesToPublic({
+    projectRoot: cwd,
+    outputRoot: releasesRoot,
+  });
+}
+
+/**
+ * Removes Vite/Angular dev-server dependency prebundles. If a dev server was
+ * running during an install or upgrade, these caches can keep serving the old
+ * copy of 4lothru even though node_modules already contains the new version.
+ */
+export function clearStaleDevServerCaches(cwd = process.cwd()): string[] {
+  const removed: string[] = [];
+  const remove = (target: string): void => {
+    if (!existsSync(target)) return;
+    rmSync(target, { recursive: true, force: true });
+    removed.push(target);
+  };
+
+  remove(path.join(cwd, "node_modules", ".vite"));
+  remove(path.join(cwd, "node_modules", ".vite-temp"));
+  remove(path.join(cwd, "node_modules", ".cache", "vite"));
+
+  const angularCache = path.join(cwd, ".angular", "cache");
+  const walkAngularCache = (directory: string, depth: number): void => {
+    if (depth > 6 || !existsSync(directory)) return;
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(directory, entry.name);
+      if (entry.name === "vite" && path.basename(directory) === "dev-server") {
+        remove(full);
+        continue;
+      }
+      walkAngularCache(full, depth + 1);
+    }
+  };
+  walkAngularCache(angularCache, 0);
+
+  return removed;
+}
+
+export function configureProject(cwd = process.cwd()): ProjectConfiguration {
+  const instrumentation = instrumentFrameworkEntry(cwd);
+  const angularRoutes =
+    instrumentation.framework === "angular" ? instrumentAngularViewerRoute(cwd) : [];
+  const guides = syncExistingGuidesToPublic(cwd);
+  const clearedCaches = clearStaleDevServerCaches(cwd);
+
+  return {
+    instrumentation,
+    angularRoutes,
+    guides,
+    clearedCaches,
+  };
+}

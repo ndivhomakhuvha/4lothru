@@ -32,8 +32,9 @@ const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 if (!existsSync(cli)) process.exit(0);
 
 // The CLI adds `import { Trail } from "4lothru"; void Trail.init();` to the
-// detected React/Angular entry file (idempotently) and then offers the guided
-// config setup when running in an interactive terminal.
+// detected React/Angular entry file, adds the public /4lothru route to Angular
+// route tables, publishes built guides, clears stale dev-server caches, and
+// then offers the guided config setup when running in an interactive terminal.
 const result = spawnSync(process.execPath, [cli, "init", "--from-install"], {
   stdio: "inherit",
   cwd,
@@ -42,7 +43,9 @@ const result = spawnSync(process.execPath, [cli, "init", "--from-install"], {
 const isCi = Boolean(process.env.CI) || Boolean(process.env.CONTINUOUS_INTEGRATION);
 const interactive = Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && !isCi;
 if (!interactive && !existsSync(configFile)) {
-  console.log("4lothru installed. Run `npx 4lothru init` to configure guides, checks, and nightly scans.");
+  console.log(
+    "4lothru installed. Restart any running dev server, then run `npx 4lothru init` to configure guides, checks, and nightly scans.",
+  );
 }
 
 process.exit(result.status ?? 0);

@@ -64,6 +64,10 @@ describe("runBuild", () => {
         status: "active",
       },
     ]);
+
+    const projectRoot = path.resolve(outputRoot, "..", "..");
+    expect(existsSync(path.join(projectRoot, "public/guides/index.json"))).toBe(true);
+    expect(existsSync(path.join(projectRoot, "public/guides/releases", RELEASE, "RENAMED.json"))).toBe(true);
   });
 
   it("sets a failing exit code and preserves previous output when a guide is invalid", () => {
@@ -103,10 +107,16 @@ describe("runBuild", () => {
 
     rmSync(guidesRoot, { recursive: true });
     writeFileSync(path.join(path.dirname(outputRoot), "index.json"), "[]");
+    const publicGuides = path.join(path.resolve(outputRoot, "..", ".."), "public", "guides");
+    mkdirSync(path.join(publicGuides, "releases", "old"), { recursive: true });
+    writeFileSync(path.join(publicGuides, "index.json"), "[]");
+    writeFileSync(path.join(publicGuides, "releases", "old", "STALE.json"), "{}");
     runBuild({ guidesRoot, outputRoot });
 
     expect(existsSync(outputRoot)).toBe(false);
     expect(existsSync(path.join(path.dirname(outputRoot), "index.json"))).toBe(false);
+    expect(existsSync(path.join(publicGuides, "index.json"))).toBe(false);
+    expect(existsSync(path.join(publicGuides, "releases"))).toBe(false);
     expect(process.exitCode).toBeUndefined();
   });
 });

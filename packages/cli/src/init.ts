@@ -2,9 +2,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { CHECK_CONFIG_FILE, loadCheckConfig } from "./check.js";
-import { instrumentFrameworkEntry } from "./instrument.js";
+import { configureProject } from "./configure.js";
 
-export { detectFrameworkEntries, instrumentFrameworkEntry, instrumentSource } from "./instrument.js";
+export { configureProject, clearStaleDevServerCaches, syncGuidesToPublic } from "./configure.js";
+export {
+  detectFrameworkEntries,
+  hasViewerRoute,
+  instrumentAngularRoutesSource,
+  instrumentAngularViewerRoute,
+  instrumentFrameworkEntry,
+  instrumentSource,
+} from "./instrument.js";
 export type { FrameworkName, InstrumentedFile, InstrumentResult } from "./instrument.js";
 
 export type PackageManager = "npm" | "pnpm" | "yarn";
@@ -254,6 +262,15 @@ function updatePackageJson(cwd: string, answers: InitAnswers): void {
     pkg.devDependencies = devDependencies;
   }
 
+  const allowScripts = (
+    pkg.allowScripts && typeof pkg.allowScripts === "object" ? pkg.allowScripts : {}
+  ) as Record<string, unknown>;
+  const explicitlyDenied = Object.entries(allowScripts).some(
+    ([key, value]) => (key === "4lothru" || key.startsWith("4lothru@")) && value === false,
+  );
+  if (!explicitlyDenied) allowScripts["4lothru"] = true;
+  if (Object.keys(allowScripts).length > 0) pkg.allowScripts = allowScripts;
+
   writeFileSync(file, `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
@@ -285,8 +302,8 @@ export function writeInitFiles(answers: InitAnswers, cwd = process.cwd(), option
 
   updatePackageJson(cwd, answers);
 
-  const instrumentation = instrumentFrameworkEntry(cwd);
-  for (const file of instrumentation.files) {
+  const configuration = configureProject(cwd);
+  for (const file of [...configuration.instrumentation.files, ...configuration.angularRoutes]) {
     if (file.changed) written.push(file.file);
   }
   return written;
@@ -298,11 +315,20 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
   const configExists = existsSync(path.join(cwd, CHECK_CONFIG_FILE));
 
   if (options.fromInstall) {
-    const instrumentation = instrumentFrameworkEntry(cwd);
-    for (const file of instrumentation.files) {
+    const configuration = configureProject(cwd);
+    for (const file of configuration.instrumentation.files) {
       if (file.changed) console.log(`✓ Added Trail.init() to ${path.relative(cwd, file.file)}`);
     }
-    if (instrumentation.files.length === 0) {
+    for (const file of configuration.angularRoutes) {
+      if (file.changed) console.log(`✓ Added /4lothru route to ${path.relative(cwd, file.file)}`);
+    }
+    if (configuration.guides.targetRoot) {
+      console.log(`✓ Published built guides to ${path.relative(cwd, configuration.guides.targetRoot)}`);
+    }
+    if (configuration.clearedCaches.length > 0) {
+      console.log("✓ Cleared stale dev-server cache. Restart your dev server if it is running.");
+    }
+    if (configuration.instrumentation.files.length === 0) {
       console.log(
         '4lothru installed. Could not detect a React or Angular entry file; add `import { Trail } from "4lothru";` and `void Trail.init();` to your app entry.',
       );

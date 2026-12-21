@@ -102,6 +102,21 @@ describe("writeInitFiles", () => {
     const pkg = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
     expect(pkg.scripts["guides:check"]).toBe("4lothru check");
     expect(pkg.devDependencies["@playwright/test"]).toBeTypeOf("string");
+    expect(pkg.allowScripts["4lothru"]).toBe(true);
+  });
+
+  it("does not override an explicit 4lothru script denial", () => {
+    const directory = createProject({
+      "package.json": JSON.stringify({
+        name: "app",
+        allowScripts: { "4lothru@0.5.2": false },
+      }),
+    });
+
+    writeInitFiles(defaultAnswers(directory), directory, { force: true });
+
+    const pkg = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
+    expect(pkg.allowScripts).toEqual({ "4lothru@0.5.2": false });
   });
 
   it("refuses to overwrite an existing config without force", () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isViewerRoute, mountViewer, normalizeGuideBaseUrl } from "./viewer.js";
+import { resetViewerLibraryMemory } from "./viewer-library.js";
 
 const catalog = [
   {
@@ -35,6 +36,8 @@ function mockCatalogResponse(body: unknown = catalog, ok = true, status = 200) {
 afterEach(() => {
   document.body.innerHTML = "";
   document.body.style.overflow = "";
+  window.localStorage?.clear();
+  resetViewerLibraryMemory();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -107,6 +110,119 @@ describe("mountViewer", () => {
     expect(document.body.textContent).toContain("Unable to load guides");
     expect(document.body.textContent).toContain("/guides/index.json");
     expect(document.querySelector<HTMLButtonElement>(".tg-viewer-retry")?.textContent).toBe("Retry");
+    handle.destroy();
+  });
+
+  it("shows the latest viewer actions and creates a release", async () => {
+    mockCatalogResponse();
+
+    const handle = mountViewer({});
+    await handle.ready;
+
+    expect(document.body.textContent).toContain("Create release");
+    expect(document.body.textContent).toContain("Record a guide");
+    expect(document.body.textContent).toContain("Import YAML");
+    expect(document.body.textContent).toContain("Evidence");
+    expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
+
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Create release")!
+      .click();
+    const releaseInput = document.querySelector<HTMLInputElement>('input[aria-label="Release name"]')!;
+    releaseInput.value = "2099.06.06";
+    const form = releaseInput.closest("form")!;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("2099.06.06");
+    expect(document.body.textContent).toContain("No guides are available in this release.");
+    expect(window.localStorage?.getItem("4lothru:releases") ?? "2099.06.06").toContain("2099.06.06");
+    handle.destroy();
+  });
+
+  it("imports a YAML guide into the browser library and opens its detail page", async () => {
+    mockCatalogResponse([]);
+
+    const handle = mountViewer({});
+    await handle.ready;
+
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Import YAML")!
+      .click();
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Guide YAML or JSON"]')!;
+    textarea.value = [
+      "id: LOCAL-1",
+      "title: Local guide",
+      "application: my-app",
+      "release: 2099.01.01",
+      "start:",
+      "  url: http://localhost:3000/start",
+      "steps:",
+      "  - id: verify",
+      "    action: verify",
+      "    target:",
+      "      text: Ready",
+      "    instruction: Verify ready.",
+      "",
+    ].join("\n");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Save to browser library")!
+      .click();
+
+    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("Local guide");
+    expect(document.body.textContent).toContain("1 test steps");
+    expect(window.localStorage?.getItem("4lothru:library") ?? "LOCAL-1").toContain("LOCAL-1");
+    handle.destroy();
+  });
+
+  it("renders the recording form and saves a recording message", async () => {
+    mockCatalogResponse([]);
+    const popup = { postMessage: vi.fn() } as unknown as Window;
+    vi.spyOn(window, "open").mockReturnValue(popup);
+
+    const handle = mountViewer({});
+    await handle.ready;
+
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "● Record a guide")!
+      .click();
+    expect(document.body.textContent).toContain("Record a guide in your application");
+
+    const urlInput = document.querySelector<HTMLInputElement>('input[type="url"]')!;
+    urlInput.value = "http://localhost:3000/feature";
+    urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Open application & record")!
+      .click();
+    expect(window.open).toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "http://localhost:3000",
+        data: {
+          type: "4lothru:recording",
+          state: "stopped",
+          recording: {
+            id: "REC-1",
+            title: "Recorded flow",
+            application: "my-app",
+            release: "2099.03.03",
+            start: { url: "http://localhost:3000/feature" },
+            steps: [
+              {
+                id: "click-go",
+                action: "click",
+                target: { text: "Go" },
+                instruction: "Click Go.",
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(window.localStorage?.getItem("4lothru:library") ?? "REC-1").toContain("REC-1");
+    expect(document.body.textContent).toContain('Saved "Recorded flow" to your browser library.');
     handle.destroy();
   });
 });

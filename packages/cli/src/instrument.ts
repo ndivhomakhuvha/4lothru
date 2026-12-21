@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type FrameworkName = "react" | "angular" | "vue" | "svelte" | "preact" | "solid" | "unknown";
@@ -540,6 +540,155 @@ export function instrumentSource(
     content = insertLines(content, importIndex, [TRAIL_IMPORT], eol);
   }
   return { content, changed: content !== source };
+}
+
+const VIEWER_ROUTE_BLOCK = [
+  "{",
+  "  path: '4lothru',",
+  "  pathMatch: 'full',",
+  "}",
+];
+
+const VIEWER_ROUTE_INLINE = "{ path: '4lothru', pathMatch: 'full' }";
+
+function routeArrayInsertionIndex(source: string): number | null {
+  const namedRoutes = /(?:export\s+)?const\s+(?:routes|appRoutes|ROUTES)\s*(?::\s*[^=]+)?=\s*\[/g;
+  const namedMatch = namedRoutes.exec(source);
+  if (namedMatch) return namedMatch.index + namedMatch[0].length - 1;
+
+  const inlineProvideRouter = /provideRouter\s*\(\s*\[/g;
+  const providedMatch = inlineProvideRouter.exec(source);
+  if (providedMatch) return providedMatch.index + providedMatch[0].length - 1;
+
+  return null;
+}
+
+export function hasViewerRoute(source: string): boolean {
+  return /\bpath\s*:\s*["'`]\/?4lothru\/?["'`]/.test(source);
+}
+
+export function instrumentAngularRoutesSource(
+  source: string,
+  lineEnding?: string,
+): { content: string; changed: boolean; matched: boolean } {
+  const bracketIndex = routeArrayInsertionIndex(source);
+  if (bracketIndex === null) return { content: source, changed: false, matched: false };
+  if (hasViewerRoute(source)) return { content: source, changed: false, matched: true };
+
+  const eol = lineEnding ?? (source.includes("\r\n") ? "\r\n" : "\n");
+  const after = source.slice(bracketIndex + 1);
+  const nextContentIndex = after.search(/\S/);
+  const nextChar = nextContentIndex === -1 ? undefined : after[nextContentIndex];
+
+  let insertion: string;
+  if (nextChar === undefined || nextChar === "]") {
+    const closeIndex = source.indexOf("]", bracketIndex + 1);
+    const emptyArray = source.slice(bracketIndex + 1, closeIndex === -1 ? bracketIndex + 1 : closeIndex).trim() === "";
+    insertion = emptyArray ? VIEWER_ROUTE_INLINE : `${eol}  ${VIEWER_ROUTE_BLOCK.join(`${eol}  `)},${eol}`;
+  } else if (/^[ \t]*\r?\n/.test(after)) {
+    const lineStart = /^[ \t]*\r?\n([ \t]*)\S/.exec(after);
+    const indent = lineStart?.[1] ?? "  ";
+    const block = [
+      `${indent}{`,
+      `${indent}  path: '4lothru',`,
+      `${indent}  pathMatch: 'full',`,
+      `${indent}},`,
+    ].join(eol);
+    insertion = `${eol}${block}`;
+  } else {
+    const leading = /^[ \t]*/.exec(after)?.[0] ?? "";
+    insertion = `${leading}${VIEWER_ROUTE_INLINE},`;
+  }
+
+  const content = `${source.slice(0, bracketIndex + 1)}${insertion}${source.slice(bracketIndex + 1)}`;
+  return { content, changed: content !== source, matched: true };
+}
+
+function angularSourceRoots(cwd: string): string[] {
+  const roots = new Set<string>();
+  const angularJson = path.join(cwd, "angular.json");
+
+  if (existsSync(angularJson)) {
+    try {
+      const config = JSON.parse(readFileSync(angularJson, "utf8")) as {
+        projects?: Record<string, { sourceRoot?: unknown; root?: unknown }>;
+      };
+      for (const project of Object.values(config.projects ?? {})) {
+        if (!project || typeof project !== "object") continue;
+        if (typeof project.sourceRoot === "string" && project.sourceRoot.trim()) {
+          roots.add(project.sourceRoot.trim());
+        } else if (typeof project.root === "string" && project.root.trim()) {
+          roots.add(path.join(project.root.trim(), "src"));
+        }
+      }
+    } catch {
+      // Fall back to the conventional source directories below.
+    }
+  }
+
+  if (roots.size === 0) {
+    roots.add("src");
+    if (existsSync(path.join(cwd, "app"))) roots.add("app");
+  }
+
+  return [...roots].map((root) => path.resolve(cwd, root));
+}
+
+function findAngularRouteFiles(cwd: string): string[] {
+  const results: string[] = [];
+  const ignored = new Set(["node_modules", "dist", ".git", ".angular", "target", "coverage"]);
+
+  const walk = (directory: string, depth: number): void => {
+    if (depth > 8) return;
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (ignored.has(entry.name) || entry.name.startsWith(".")) continue;
+        walk(path.join(directory, entry.name), depth + 1);
+        continue;
+      }
+      if (!/\.(?:routes\.[cm]?[jt]s|routing\.module\.[cm]?[jt]s)$/i.test(entry.name)) continue;
+      const file = path.join(directory, entry.name);
+      if (!results.includes(file)) results.push(file);
+    }
+  };
+
+  for (const root of angularSourceRoots(cwd)) {
+    if (existsSync(root)) walk(root, 0);
+  }
+  return results;
+}
+
+export function instrumentAngularViewerRoute(cwd = process.cwd()): InstrumentedFile[] {
+  const results: InstrumentedFile[] = [];
+
+  for (const file of findAngularRouteFiles(cwd)) {
+    let source: string;
+    try {
+      source = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+
+    const { content, changed, matched } = instrumentAngularRoutesSource(source);
+    if (!matched) continue;
+    if (changed) {
+      try {
+        writeFileSync(file, content);
+      } catch {
+        results.push({ file, changed: false });
+        continue;
+      }
+    }
+    results.push({ file, changed });
+  }
+
+  return results;
 }
 
 export function instrumentFrameworkEntry(cwd = process.cwd()): InstrumentResult {
