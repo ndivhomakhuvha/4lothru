@@ -27,6 +27,10 @@ import {
   addLocalRelease,
   getLocalGuide,
   guideDataUrl,
+  hideLocalGuide,
+  hideLocalRelease,
+  loadHiddenGuides,
+  loadHiddenReleases,
   loadLocalGuides,
   loadLocalReleases,
   loadSettings,
@@ -444,10 +448,16 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   }
 
   function allEntries(): GuideCatalogEntry[] {
+    const hiddenReleases = new Set(loadHiddenReleases());
+    const hiddenGuides = new Set(loadHiddenGuides());
     const merged = new Map<string, GuideCatalogEntry>();
-    for (const entry of remoteEntries) merged.set(`${entry.release}::${entry.id}`, entry);
+    for (const entry of remoteEntries) {
+      if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
+      merged.set(`${entry.release}::${entry.id}`, entry);
+    }
     for (const guide of loadLocalGuides()) {
       const entry = localGuideCatalogEntry(guide);
+      if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
       merged.set(`${entry.release}::${entry.id}`, entry);
     }
     return [...merged.values()]
@@ -459,9 +469,12 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   }
 
   function allReleaseNames(): string[] {
+    const hiddenReleases = new Set(loadHiddenReleases());
     const names = new Set<string>();
     for (const entry of allEntries()) names.add(entry.release);
-    for (const release of loadLocalReleases()) names.add(release);
+    for (const release of loadLocalReleases()) {
+      if (!hiddenReleases.has(release)) names.add(release);
+    }
     return [...names].sort((a, b) => b.localeCompare(a));
   }
 
@@ -788,11 +801,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       return;
     }
     removeLocalRelease(release);
+    hideLocalRelease(release);
+    remoteEntries = remoteEntries.filter((entry) => entry.release !== release);
     if (repoFolder) void removeReleaseFolder(repoFolder, release);
     void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
       () => undefined,
     );
-    statusNotice = `Deleted release "${release}".`;
+    statusNotice = `Deleted release "${release}" from the viewer.`;
     afterDelete();
   }
 
@@ -1072,12 +1087,17 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           if (typeof window.confirm === "function" && !window.confirm(`Delete guide "${guide.title}"?`)) return;
           if (getLocalGuide(release, guideId)) removeLocalGuide(release, guideId);
           else {
+            hideLocalGuide(release, guideId);
+            remoteEntries = remoteEntries.filter(
+              (entry) => !(entry.release === release && entry.id === guideId),
+            );
             void fetch(
               `/guides/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`,
               { method: "DELETE" },
             ).catch(() => undefined);
           }
           if (repoFolder) void removeGuideYaml(repoFolder, release, guideId);
+          statusNotice = `Deleted guide "${guideId}" from the viewer.`;
           setView({ name: "release", release });
         }),
       );
@@ -1457,12 +1477,17 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           if (getLocalGuide(state.release!, state.guideId!)) {
             removeLocalGuide(state.release!, state.guideId!);
           } else {
+            hideLocalGuide(state.release!, state.guideId!);
+            remoteEntries = remoteEntries.filter(
+              (entry) => !(entry.release === state.release && entry.id === state.guideId),
+            );
             void fetch(
               `/guides/releases/${encodeURIComponent(state.release!)}/${encodeURIComponent(state.guideId!)}.json`,
               { method: "DELETE" },
             ).catch(() => undefined);
           }
           if (repoFolder) void removeGuideYaml(repoFolder, state.release!, state.guideId!);
+          statusNotice = `Deleted guide "${state.guideId}" from the viewer.`;
           setView({ name: "release", release: state.release! });
         }),
       );

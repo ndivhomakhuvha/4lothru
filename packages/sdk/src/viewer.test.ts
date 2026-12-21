@@ -146,6 +146,32 @@ describe("mountViewer", () => {
     handle.destroy();
   });
 
+  it("removes a catalog release and keeps it hidden after reload", async () => {
+    mockCatalogResponse();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const handle = mountViewer({});
+    await handle.ready;
+
+    const card = [...document.querySelectorAll<HTMLElement>(".tg-viewer-release-card")].find((item) =>
+      item.textContent?.includes("2026.08.26"),
+    )!;
+    [...card.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Delete release")!
+      .click();
+    await flushAsync();
+
+    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.08.26"]')).toBeNull();
+    expect(document.body.textContent).toContain("Deleted release");
+    handle.destroy();
+
+    const reloaded = mountViewer({});
+    await reloaded.ready;
+    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.08.26"]')).toBeNull();
+    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.06.12"]')).not.toBeNull();
+    reloaded.destroy();
+  });
+
   it("imports a YAML guide into the browser library and opens its detail page", async () => {
     mockCatalogResponse([]);
 
