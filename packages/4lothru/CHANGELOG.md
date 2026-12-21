@@ -1,5 +1,15 @@
 # 4lothru
 
+## 0.5.0
+
+### Minor Changes
+
+- 12679cd: Installing `4lothru` now automatically adds `import { Trail } from "4lothru";` and `void Trail.init();` to the application entry file for React (Vite and Create React App) and Angular projects, so the SDK no longer needs to be wired in manually.
+- f08cd5c: Add a built-in `/4lothru` guide catalog route to `Trail.init()`. The catalog loads guides from the current environment's `/guides/index.json` and links directly into each guide, with configurable `viewerPath` (or `false` to disable).
+- 12679cd: Evidence runs now include a final completion screenshot of the screen shown just after a run, with the guide panel and an arrow pointing at the Exit button. Passed runs show a large green checkmark in the center, while failed runs show a large red X. The screenshot is captured when the run completes or when the tester exits, and is displayed in the viewer, shared evidence pages, downloaded reports, and JSON bundles.
+- 12679cd: Evidence screenshots now include a red arrow, target outline, and action/value label (such as `Input: 1000` or `Click here`) pointing at the guided element, drawn only on the captured screenshot. Screenshot capture is sequenced before advancing steps so later steps or app state cannot overwrite earlier evidence, and exiting after completing the final step now captures that last screenshot and marks the run passed.
+- 12679cd: Add local shareable evidence links, per-guide run history, and run management. Guide pages now list every recorded run with its evidence link, and locally shared runs are merged into guide health and evidence views. Runs can be renamed or deleted together with their evidence from the guide page, evidence page, or shared evidence page. Evidence runs can be written to `evidence/<release>/<guideId>/<runId>.json` and opened through `/shared-evidence/...` viewer routes, so all runs for a guide and their screenshots can be shared with anyone who can reach the local viewer server or a static deployment containing the shared files.
+
 ## 0.4.0
 
 ### Minor Changes
