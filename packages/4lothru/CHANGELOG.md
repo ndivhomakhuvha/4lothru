@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.5.1
+
+### Patch Changes
+
+- db87f06: Restore the published README installation guides for React, Angular, Vue/Vite/Svelte, Next.js/SSR, and plain Node/Express apps, along with the built-in `/4lothru` guide catalog documentation and requirements.
+
 ## 0.5.0
 
 ### Minor Changes
