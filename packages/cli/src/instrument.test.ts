@@ -193,6 +193,7 @@ describe("instrumentAngularRoutesSource", () => {
         "  {",
         "    path: '4lothru',",
         "    pathMatch: 'full',",
+        "    children: [],",
         "  },",
         "  {",
         "    path: '',",
@@ -216,11 +217,49 @@ describe("instrumentAngularRoutesSource", () => {
   });
 
   it("supports an existing explicit /4lothru route", () => {
-    const source = "export const routes: Routes = [{ path: '4lothru', pathMatch: 'full' }];\n";
+    const source =
+      "export const routes: Routes = [{ path: '4lothru', pathMatch: 'full', children: [] }];\n";
     const result = instrumentAngularRoutesSource(source);
 
     expect(result.matched).toBe(true);
     expect(result.changed).toBe(false);
+  });
+
+  it("repairs legacy 4lothru routes that Angular rejects with NG04014", () => {
+    const source = [
+      "export const routes: Routes = [",
+      "  {",
+      "    path: '4lothru',",
+      "    pathMatch: 'full',",
+      "  },",
+      "  { path: '**', redirectTo: 'unauthorized' },",
+      "];",
+      "",
+    ].join("\n");
+    const result = instrumentAngularRoutesSource(source);
+
+    expect(result.matched).toBe(true);
+    expect(result.changed).toBe(true);
+    expect(result.content).toContain(
+      [
+        "  {",
+        "    path: '4lothru',",
+        "    pathMatch: 'full',",
+        "    children: [],",
+        "  },",
+      ].join("\n"),
+    );
+    expect(instrumentAngularRoutesSource(result.content).changed).toBe(false);
+  });
+
+  it("repairs inline legacy routes and preserves valid routes using loadComponent", () => {
+    const broken = "export const routes: Routes = [{ path: '4lothru', pathMatch: 'full' }];\n";
+    const repaired = instrumentAngularRoutesSource(broken);
+    expect(repaired.content).toContain("{ path: '4lothru', pathMatch: 'full', children: [] }");
+
+    const valid =
+      "export const routes: Routes = [{ path: '4lothru', loadComponent: () => import('./home').then((m) => m.Home) }];\n";
+    expect(instrumentAngularRoutesSource(valid).changed).toBe(false);
   });
 
   it("handles inline provideRouter arrays", () => {
@@ -228,7 +267,7 @@ describe("instrumentAngularRoutesSource", () => {
     const result = instrumentAngularRoutesSource(source);
 
     expect(result.changed).toBe(true);
-    expect(result.content).toContain("{ path: '4lothru', pathMatch: 'full' }");
+    expect(result.content).toContain("{ path: '4lothru', pathMatch: 'full', children: [] }");
   });
 });
 

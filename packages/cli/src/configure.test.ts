@@ -103,9 +103,9 @@ describe("install-time configuration", () => {
     const result = configureProject(directory);
 
     expect(result.angularRoutes[0]?.changed).toBe(true);
-    expect(readFileSync(path.join(directory, "src/app/app.routes.ts"), "utf8")).toContain(
-      "path: '4lothru'",
-    );
+    const routesSource = readFileSync(path.join(directory, "src/app/app.routes.ts"), "utf8");
+    expect(routesSource).toContain("path: '4lothru'");
+    expect(routesSource).toContain("children: []");
     expect(existsSync(path.join(directory, "public/guides/index.json"))).toBe(true);
     expect(existsSync(path.join(directory, "public/guides/releases/2099.01.01/GUIDE.json"))).toBe(true);
     expect(existsSync(path.join(directory, ".angular/cache/22.3.0/app/dev-server/vite"))).toBe(false);

@@ -64,6 +64,7 @@ The installer adds a public top-level `/4lothru` route to Angular route tables s
 {
   path: '4lothru',
   pathMatch: 'full',
+  children: [],
 },
 ```
 

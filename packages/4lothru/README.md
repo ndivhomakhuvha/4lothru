@@ -113,6 +113,7 @@ The installer adds a public top-level route for `/4lothru` before existing route
 {
   path: '4lothru',
   pathMatch: 'full',
+  children: [],
 },
 ```
 
