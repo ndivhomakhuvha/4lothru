@@ -43,7 +43,7 @@ const CANDIDATE_SELECTOR =
   'button, a[href], input, select, textarea, [role], [data-testid], h1, h2, h3, h4, h5, h6, p, span, div, li, td, label';
 
 const HEAL_THRESHOLD = 0.48;
-const MIN_PRIMARY_SIMILARITY = 0.45;
+const MIN_PRIMARY_SIMILARITY = 0.6;
 
 function normalize(text: string | null | undefined): string {
   return (text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -353,13 +353,7 @@ function scoreCandidate(target: Target, candidate: Candidate, action?: string): 
   }
   if (target.role && target.name) {
     const roleMatch = textSimilarity(target.role, candidate.role);
-    const nameMatch = Math.max(
-      textSimilarity(target.name, candidate.ariaLabel),
-      textSimilarity(target.name, candidate.text),
-      textSimilarity(target.name, candidate.labelText),
-      textSimilarity(target.name, candidate.placeholder),
-      textSimilarity(target.name, candidate.nameAttr),
-    );
+    const nameMatch = textSimilarity(target.name, candidateAccessibleName(candidate));
     hints.push(0.25 * roleMatch + 0.75 * nameMatch);
   }
   if (target.label) {
@@ -428,6 +422,22 @@ function targetForElement(el: HTMLElement): Target {
   return { selector: candidate.tag, fingerprint };
 }
 
+/**
+ * Mirrors the accessible-name preference order used by exact role matching:
+ * `aria-label` wins over visible text, so a profile button with an aria-label
+ * cannot score as its username just because the username happens to resemble
+ * the guide target (for example a profile named "Farm").
+ */
+function candidateAccessibleName(candidate: Candidate): string {
+  return (
+    candidate.ariaLabel ||
+    candidate.labelText ||
+    candidate.placeholder ||
+    candidate.nameAttr ||
+    candidate.text
+  );
+}
+
 function primarySimilarity(target: Target, candidate: Candidate): number | null {
   if (target.testId) {
     return textSimilarity(target.testId, candidate.testId || candidate.id || candidate.nameAttr);
@@ -440,13 +450,7 @@ function primarySimilarity(target: Target, candidate: Candidate): number | null 
     );
   }
   if (target.role && target.name) {
-    return Math.max(
-      textSimilarity(target.name, candidate.ariaLabel),
-      textSimilarity(target.name, candidate.text),
-      textSimilarity(target.name, candidate.labelText),
-      textSimilarity(target.name, candidate.placeholder),
-      textSimilarity(target.name, candidate.nameAttr),
-    );
+    return textSimilarity(target.name, candidateAccessibleName(candidate));
   }
   if (target.text) {
     return Math.max(

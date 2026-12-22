@@ -84,7 +84,7 @@ describe("resolveTarget", () => {
 
   it("does not heal to an unrelated header button while the target is missing", () => {
     document.body.innerHTML = `
-      <header><button class="profile" aria-label="Open profile menu">Account</button></header>
+      <header><button class="profile" aria-label="Open profile menu">Farm</button></header>
       <main><p>Loading farms…</p></main>
     `;
     const result = resolveTarget(
@@ -102,6 +102,37 @@ describe("resolveTarget", () => {
     );
     expect(result.element).toBeNull();
     expect(result.healed).toBe(false);
+  });
+
+  it("does not heal to other farm-related controls while the target is missing", () => {
+    document.body.innerHTML = `
+      <header><browz-button><button type="button">Add Farm</button></browz-button></header>
+      <section><article><button aria-label="Delete farm">x</button></article></section>
+    `;
+    const result = resolveTarget(
+      {
+        role: "button",
+        name: "Open farm",
+        fingerprint: { tag: "button", role: "button", text: "Open farm" },
+      },
+      { action: "click" },
+    );
+    expect(result.element).toBeNull();
+    expect(result.healed).toBe(false);
+  });
+
+  it("still heals a renamed button when the label meaningfully matches", () => {
+    document.body.innerHTML = `<button>View farm</button>`;
+    const result = resolveTarget(
+      {
+        role: "button",
+        name: "Open farm",
+        fingerprint: { tag: "button", role: "button", text: "Open farm" },
+      },
+      { action: "click" },
+    );
+    expect(result.element?.textContent).toBe("View farm");
+    expect(result.healed).toBe(true);
   });
 
   it("heals to the matching control once it is rendered", () => {

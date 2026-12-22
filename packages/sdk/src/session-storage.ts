@@ -29,7 +29,8 @@ export interface ActiveGuide {
 
 const STORAGE_KEY = "trail:checkpoint";
 const ACTIVE_GUIDE_KEY = "trail:active-guide";
-const HEALED_TARGETS_KEY = "trail:healed-targets";
+// Versioned key: legacy learned targets from earlier self-heal heuristics are ignored.
+const HEALED_TARGETS_KEY = "trail:healed-targets:v2";
 
 function safeLocalStorage(): Storage | null {
   try {
