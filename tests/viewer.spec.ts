@@ -14,11 +14,15 @@ test.describe("Viewer", () => {
     await expect(page.getByRole("checkbox", { name: "Allow recording" })).toBeChecked();
   });
 
-  test("opens a release before showing its guides", async ({ page }) => {
+  test("opens a release and feature before showing its guides", async ({ page }) => {
     await page.goto("http://localhost:5173/");
     await page.locator('a[href="/releases/2026.08.26"]').click();
 
     await expect(page.getByRole("heading", { name: "2026.08.26" })).toBeVisible();
+    const feature = page.locator('a[href="/releases/2026.08.26/features/Payments"]');
+    await expect(feature).toBeVisible();
+    await feature.click();
+    await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
     await expect(page.locator('a[href="/g/2026.08.26/PAY-1245"]')).toBeVisible();
   });
 
@@ -86,7 +90,7 @@ test.describe("Viewer", () => {
         request.onerror = () => reject(request.error);
       });
     });
-    await page.goto("http://localhost:5173/releases/2026.08.26");
+    await page.goto("http://localhost:5173/releases/2026.08.26/features/Payments");
 
     const guide = page.locator('a[href="/g/2026.08.26/PAY-1245"]');
     await expect(guide.getByText("Failed")).toBeVisible();
@@ -159,7 +163,7 @@ test.describe("Viewer", () => {
 
       await expect(page).toHaveURL(/\/releases\/2099\.06\.06/);
       await expect(page.getByRole("heading", { name: releaseName })).toBeVisible();
-      await expect(page.getByText("No guides are available in this release.")).toBeVisible();
+      await expect(page.getByText("No features are available in this release.")).toBeVisible();
       expect(existsSync(releaseDir)).toBe(true);
 
       await page.goto("http://localhost:5173/");
@@ -201,6 +205,7 @@ steps:
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page).toHaveURL(/\/releases\/2099\.02\.02/);
     await expect(page.getByRole("heading", { name: "2099.02.02" })).toBeVisible();
+    await page.locator('a[href="/releases/2099.02.02/features/Local%20guide"]').click();
     await expect(page.locator('a[href="/g/2099.02.02/LOCAL-1"]')).toBeVisible();
 
     await page.locator('a[href="/g/2099.02.02/LOCAL-1"]').click();
@@ -208,7 +213,7 @@ steps:
     page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Delete guide" }).click();
     await expect(page).toHaveURL(/\/releases\/2099\.02\.02/);
-    await expect(page.getByText("No guides are available in this release.")).toBeVisible();
+    await expect(page.getByText("No features are available in this release.")).toBeVisible();
     await page.goto("http://localhost:5173/");
     await expect(page.locator('a[href="/releases/2099.02.02"]')).toHaveCount(0);
   });
