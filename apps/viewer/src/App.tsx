@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { BrowserRouter, Link, Route, Routes, useLocation } from "react-router-dom";
 import { EvidenceRunSchema } from "@4lothru/guide-schema";
 import { saveEvidenceRun } from "./evidence";
 import { shareEvidenceRun } from "./shared-evidence";
-import { getViewerRuntime, markViewerReady, setViewerNotice, subscribeViewerNotice } from "./runtime";
+import {
+  canAuthorLocally,
+  getViewerRuntime,
+  markViewerReady,
+  setViewerNotice,
+  subscribeViewerNotice,
+} from "./runtime";
 import { initializeRepoConnection, persistEvidenceRun } from "./repo";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
@@ -12,6 +18,18 @@ import EditorPage from "./pages/EditorPage";
 import EvidencePage from "./pages/EvidencePage";
 import SharedEvidencePage from "./pages/SharedEvidencePage";
 import RecordPage from "./pages/RecordPage";
+
+function LocalOnly({ children }: { children: ReactNode }) {
+  if (canAuthorLocally()) return <>{children}</>;
+  return (
+    <div className="catalog-page">
+      <Link className="back-link" to="/">← All releases</Link>
+      <div className="notice notice-superseded">
+        Recording and importing guides is only available in local development. This deployed viewer is read-only.
+      </div>
+    </div>
+  );
+}
 
 function ViewerRoutes() {
   return (
@@ -24,9 +42,9 @@ function ViewerRoutes() {
       <Route path="/shared-evidence" element={<SharedEvidencePage />} />
       <Route path="/shared-evidence/:release/:guideId" element={<SharedEvidencePage />} />
       <Route path="/shared-evidence/:release/:guideId/:runId" element={<SharedEvidencePage />} />
-      <Route path="/record" element={<RecordPage />} />
-      <Route path="/editor" element={<EditorPage />} />
-      <Route path="/editor/:release/:guideId" element={<EditorPage />} />
+      <Route path="/record" element={<LocalOnly><RecordPage /></LocalOnly>} />
+      <Route path="/editor" element={<LocalOnly><EditorPage /></LocalOnly>} />
+      <Route path="/editor/:release/:guideId" element={<LocalOnly><EditorPage /></LocalOnly>} />
     </Routes>
   );
 }

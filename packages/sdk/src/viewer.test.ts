@@ -155,6 +155,51 @@ describe("mountViewer", () => {
     expect(document.head.querySelector("#trail-viewer-embedded-styles")).toBeNull();
   });
 
+  it("renders the deployed viewer read-only without authoring actions", async () => {
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: new URL("https://test.example.com/4lothru"),
+      writable: true,
+      configurable: true,
+    });
+    mockCatalogResponse();
+    const handle = mountViewer({});
+    try {
+      await handle.ready;
+      expect(document.body.textContent).toContain("Evidence");
+      expect(document.body.textContent).not.toContain("Create release");
+      expect(document.body.textContent).not.toContain("Record a guide");
+      expect(document.body.textContent).not.toContain("Import YAML");
+      expect(document.body.textContent).not.toContain("Connect repo folder");
+      expect(document.body.textContent).not.toContain("Rename release");
+      expect(document.body.textContent).not.toContain("Delete release");
+    } finally {
+      handle.destroy();
+      Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
+      resetViewerRuntime();
+    }
+  });
+
+  it("blocks direct record/editor routes in the deployed viewer", async () => {
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: new URL("https://test.example.com/4lothru/record"),
+      writable: true,
+      configurable: true,
+    });
+    mockCatalogResponse();
+    const handle = mountViewer({});
+    try {
+      await handle.ready;
+      expect(document.body.textContent).toContain("Recording and importing guides is only available in local development");
+      expect(document.querySelector("textarea")).toBeNull();
+    } finally {
+      handle.destroy();
+      Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
+      resetViewerRuntime();
+    }
+  });
+
   it("mounts a deep-linked viewer route inside the host path", async () => {
     window.history.replaceState({}, "", "/4lothru/g/2026.08.26/PAY-1245/evidence?run=missing");
     mockCatalogResponse();

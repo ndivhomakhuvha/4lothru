@@ -14,7 +14,7 @@ import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
 import { getLocalGuide, guideDataUrl, loadTicketLink } from "../library";
 import { deleteGuide } from "../guide-admin";
-import { viewerBaseUrl } from "../runtime";
+import { canAuthorLocally, resolveGuideStartUrl, viewerBaseUrl } from "../runtime";
 import { listEvidenceRuns, mergeEvidenceRuns } from "../evidence";
 import { loadSharedEvidenceRuns, shareEvidenceRuns } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
@@ -25,6 +25,7 @@ type LoadState = "loading" | "found" | "not-found" | "network-error" | "server-e
 export default function GuidePage() {
   const { release, guideId } = useParams<{ release: string; guideId: string }>();
   const navigate = useNavigate();
+  const canAuthor = canAuthorLocally();
   const [state, setState] = useState<LoadState>("loading");
   const [guide, setGuide] = useState<Guide | null>(null);
   const [issues, setIssues] = useState<GuideValidationIssue[]>([]);
@@ -179,7 +180,7 @@ export default function GuidePage() {
   function handleStart() {
     if (!guide || !release) return;
     setStarting(true);
-    const url = new URL(guide.start.url);
+    const url = resolveGuideStartUrl(guide.start.url);
     url.searchParams.set("trail", guide.id);
     url.searchParams.set("release", release);
     url.searchParams.set("evidence", "1");
@@ -274,12 +275,25 @@ export default function GuidePage() {
         <dt>Feature</dt>
         <dd>{g.feature ?? g.title}</dd>
       </dl>
-      <TicketEditor
-        release={release ?? ""}
-        guideId={guideId ?? ""}
-        ticket={effectiveTicket}
-        onChange={(next) => setTicket(next ?? undefined)}
-      />
+      {canAuthor ? (
+        <TicketEditor
+          release={release ?? ""}
+          guideId={guideId ?? ""}
+          ticket={effectiveTicket}
+          onChange={(next) => setTicket(next ?? undefined)}
+        />
+      ) : effectiveTicket?.url || effectiveTicket?.id ? (
+        <p className="ticket-link-line">
+          Ticket:{" "}
+          {effectiveTicket.url ? (
+            <a href={effectiveTicket.url} target="_blank" rel="noreferrer">
+              {effectiveTicket.label || effectiveTicket.id || effectiveTicket.url}
+            </a>
+          ) : (
+            effectiveTicket.id
+          )}
+        </p>
+      ) : null}
       <p className="step-count">{g.steps.length} test steps</p>
       <div className="guide-health-summary">
         <GuideHealthBadge health={health} />
@@ -364,17 +378,24 @@ export default function GuidePage() {
       {deleteError ? <p className="form-error">{deleteError}</p> : null}
       <div className="detail-links">
         <Link className="back-link" to={`/g/${release}/${guideId}/evidence`}>View evidence &amp; screenshots</Link>
-        <Link className="back-link" to={`/editor/${encodeURIComponent(release ?? "")}/${encodeURIComponent(guideId ?? "")}`}>
-          Edit / export YAML
-        </Link>
-        <button
-          type="button"
-          className="link-button run-action-danger"
-          onClick={() => void handleDeleteGuide()}
-          disabled={deleting}
-        >
-          {deleting ? "Deleting…" : "Delete guide"}
-        </button>
+        {canAuthor ? (
+          <>
+            <Link
+              className="back-link"
+              to={`/editor/${encodeURIComponent(release ?? "")}/${encodeURIComponent(guideId ?? "")}`}
+            >
+              Edit / export YAML
+            </Link>
+            <button
+              type="button"
+              className="link-button run-action-danger"
+              onClick={() => void handleDeleteGuide()}
+              disabled={deleting}
+            >
+              {deleting ? "Deleting…" : "Delete guide"}
+            </button>
+          </>
+        ) : null}
       </div>
       {opened ? (
         <div className="notice notice-superseded">

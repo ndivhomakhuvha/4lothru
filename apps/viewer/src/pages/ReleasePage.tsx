@@ -7,10 +7,12 @@ import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import RenameReleaseControl from "../components/RenameReleaseControl";
 import { deleteRelease, listCatalogReleases, renameRelease } from "../guide-admin";
 import { loadSettings, saveSettings } from "../settings";
+import { canAuthorLocally } from "../runtime";
 
 export default function ReleasePage() {
   const { release } = useParams<{ release: string }>();
   const navigate = useNavigate();
+  const canAuthor = canAuthorLocally();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
   const [catalogReleases, setCatalogReleases] = useState<string[]>([]);
   const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
@@ -92,12 +94,16 @@ export default function ReleasePage() {
       <header className="catalog-header">
         <div>
           <Link className="back-link" to="/">← All releases</Link>
-          <Link className="back-link" to="/record">● Record a guide</Link>
-          <Link className="back-link" to="/editor">Import YAML</Link>
+          {canAuthor ? (
+            <>
+              <Link className="back-link" to="/record">● Record a guide</Link>
+              <Link className="back-link" to="/editor">Import YAML</Link>
+            </>
+          ) : null}
           <p className="eyebrow">Release</p>
           <h1>{release}</h1>
           <p className="hint">Select a guide to open the application and start testing.</p>
-          {release ? (
+          {release && canAuthor ? (
             <div className="release-admin-actions">
               <RenameReleaseControl release={release} onRename={handleRenameRelease} />
               <button
@@ -112,14 +118,16 @@ export default function ReleasePage() {
             </div>
           ) : null}
         </div>
-        <label className="settings-toggle">
-          <input
-            type="checkbox"
-            checked={recordingEnabled}
-            onChange={(event) => toggleRecording(event.target.checked)}
-          />
-          <span>Allow recording</span>
-        </label>
+        {canAuthor ? (
+          <label className="settings-toggle">
+            <input
+              type="checkbox"
+              checked={recordingEnabled}
+              onChange={(event) => toggleRecording(event.target.checked)}
+            />
+            <span>Allow recording</span>
+          </label>
+        ) : null}
       </header>
 
       {releaseGuides.length === 0 ? <p className="hint">No guides are available in this release.</p> : null}

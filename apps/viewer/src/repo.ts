@@ -26,7 +26,7 @@ import {
   writeGuideYaml,
   type DirectoryHandleLike,
 } from "./repo-files";
-import { getViewerRuntime } from "./runtime";
+import { getViewerRuntime, isLocalHostname } from "./runtime";
 
 const REPO_API_PREFERENCE_KEY = "4lothru:repo-api";
 
@@ -295,7 +295,7 @@ async function writeEvidenceRunToDestination(
   }
 
   let apiBase = repoApiBase;
-  if (!apiBase && getViewerRuntime().embedded) {
+  if (!apiBase && getViewerRuntime().embedded && isLocalHostname(window.location.hostname)) {
     const detected = await detectRepoApi();
     if (detected) {
       apiBase = detected;
@@ -368,7 +368,7 @@ export async function syncEvidenceRunsToRepo(runs: EvidenceRun[]): Promise<strin
 export async function removeEvidenceRunFromRepo(run: EvidenceRun): Promise<void> {
   if (repoRoot) await removeEvidenceRunJson(repoRoot, run);
   let apiBase = repoApiBase;
-  if (!apiBase && getViewerRuntime().embedded) {
+  if (!apiBase && getViewerRuntime().embedded && isLocalHostname(window.location.hostname)) {
     const detected = await detectRepoApi();
     if (detected) {
       apiBase = detected;
