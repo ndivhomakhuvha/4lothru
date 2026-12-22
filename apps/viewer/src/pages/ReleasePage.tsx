@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { GuideSummary } from "../catalog";
-import { loadGuideCatalog } from "../catalog";
+import { groupGuidesByFeature, loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
-import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
+import { GuideStatusBadge } from "../components/GuideBadges";
 import RenameReleaseControl from "../components/RenameReleaseControl";
 import { deleteRelease, listCatalogReleases, renameRelease } from "../guide-admin";
 import { loadSettings, saveSettings } from "../settings";
@@ -36,6 +36,7 @@ export default function ReleasePage() {
     () => guides.filter((guide) => guide.release === release),
     [guides, release],
   );
+  const features = useMemo(() => groupGuidesByFeature(releaseGuides), [releaseGuides]);
 
   function toggleRecording(enabled: boolean) {
     setRecordingEnabled(enabled);
@@ -102,7 +103,7 @@ export default function ReleasePage() {
           ) : null}
           <p className="eyebrow">Release</p>
           <h1>{release}</h1>
-          <p className="hint">Select a guide to open the application and start testing.</p>
+          <p className="hint">Select a feature to open its testing scenarios.</p>
           {release && canAuthor ? (
             <div className="release-admin-actions">
               <RenameReleaseControl release={release} onRename={handleRenameRelease} />
@@ -130,21 +131,32 @@ export default function ReleasePage() {
         ) : null}
       </header>
 
-      {releaseGuides.length === 0 ? <p className="hint">No guides are available in this release.</p> : null}
+      {features.length === 0 ? <p className="hint">No features are available in this release.</p> : null}
       <div className="guide-list">
-        {releaseGuides.map((guide) => (
-          <Link className="guide-list-item" to={`/g/${guide.release}/${guide.id}`} key={guide.id}>
-            <div>
-              <h2>{guide.title}</h2>
-              <p className="guide-meta">
-                <span>{guide.id} · {guide.application}{guide.local ? " · imported" : ""}</span>
-                <GuideStatusBadge status={guide.status} />
-                <GuideHealthBadge health={health.get(healthKey(guide.release, guide.id))} />
-              </p>
-            </div>
-            <span>{guide.stepCount} steps →</span>
-          </Link>
-        ))}
+        {features.map((feature) => {
+          const failing = feature.guides.filter(
+            (guide) => health.get(healthKey(guide.release, guide.id))?.lastStatus === "failed",
+          ).length;
+          return (
+            <Link
+              className="guide-list-item"
+              to={`/releases/${encodeURIComponent(release ?? "")}/features/${encodeURIComponent(feature.name)}`}
+              key={feature.name}
+            >
+              <div>
+                <h2>{feature.name}</h2>
+                <p className="guide-meta">
+                  <span>
+                    {feature.guides.length} scenario{feature.guides.length === 1 ? "" : "s"}
+                    {failing > 0 ? ` · ${failing} failing` : ""}
+                  </span>
+                  <GuideStatusBadge status={feature.guides[0]?.status ?? "active"} />
+                </p>
+              </div>
+              <span>View scenarios →</span>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

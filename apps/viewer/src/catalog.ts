@@ -10,6 +10,33 @@ import { catalogUrl, guideResourceUrl } from "./runtime";
 
 export type GuideSummary = GuideCatalogEntry;
 
+export interface FeatureSummary {
+  name: string;
+  guides: GuideSummary[];
+}
+
+export function guideFeatureName(guide: Pick<GuideSummary, "feature" | "title" | "id">): string {
+  const feature = guide.feature?.trim();
+  return feature || guide.title || guide.id;
+}
+
+/** Groups guides/scenarios under their feature for a release. */
+export function groupGuidesByFeature(guides: GuideSummary[]): FeatureSummary[] {
+  const groups = new Map<string, GuideSummary[]>();
+  for (const guide of guides) {
+    const name = guideFeatureName(guide);
+    const current = groups.get(name) ?? [];
+    current.push(guide);
+    groups.set(name, current);
+  }
+  return [...groups.entries()]
+    .map(([name, featureGuides]) => ({
+      name,
+      guides: featureGuides.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export interface GuideCatalogRepository {
   listGuides(): Promise<GuideSummary[]>;
 }

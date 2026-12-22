@@ -13,6 +13,10 @@ test("built-in /4lothru route shows the standalone viewer UI and opens release g
   await expect(release).toBeVisible();
   await release.click();
 
+  const feature = page.locator('a[href="/releases/2026.08.26/features/Payments"]');
+  await expect(feature).toBeVisible();
+  await feature.click();
+
   const guide = page.locator('a[href="/g/2026.08.26/PAY-1245"]');
   await expect(guide).toBeVisible();
   await expect(guide).toContainText("Create a Payment");

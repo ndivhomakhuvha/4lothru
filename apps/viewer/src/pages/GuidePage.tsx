@@ -8,7 +8,7 @@ import {
   type GuideValidationIssue,
 } from "@4lothru/guide-schema";
 import { healthDetail, healthKey, loadGuideHealth, type GuideHealth } from "../health";
-import { guideResourceUrl } from "../catalog";
+import { guideFeatureName, guideResourceUrl } from "../catalog";
 import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
@@ -251,7 +251,12 @@ export default function GuidePage() {
   const effectiveTicket = ticket ?? g.ticket;
   return (
     <div className="guide-card guide-detail-card">
-      <Link className="back-link" to={`/releases/${release}`}>← Back to release</Link>
+      <Link
+        className="back-link"
+        to={`/releases/${encodeURIComponent(release ?? "")}/features/${encodeURIComponent(guideFeatureName(g))}`}
+      >
+        ← Back to feature
+      </Link>
       <div className="guide-title-row">
         <h1>{g.title}</h1>
         <GuideStatusBadge status={g.status} />
