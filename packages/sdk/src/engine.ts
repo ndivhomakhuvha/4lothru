@@ -1,7 +1,7 @@
 import type { Guide, GuideStep, StepCondition, Target } from "../../guide-schema/src/index.js";
 import { GuideState } from "./state.js";
 import { Overlay } from "./overlay.js";
-import { resolveTarget, type ResolveResult } from "./target-resolver.js";
+import { isPlausibleHealedTarget, resolveTarget, type ResolveResult } from "./target-resolver.js";
 import { waitForElement } from "./dom-watcher.js";
 import { hasAcceptableValue, hasExactValue } from "./step-value.js";
 import { onLocationChange } from "./spa-router.js";
@@ -194,7 +194,7 @@ export class TrailEngine implements TrailHandle {
 
     // 2. A previously healed locator is tried before fuzzy matching again.
     const learned = loadHealedTarget(this.release, this.guide.id, step.id);
-    if (learned) {
+    if (learned && isPlausibleHealedTarget(target, learned)) {
       const learnedResult = resolveTarget(learned, { action: step.action, heal: false });
       if (learnedResult.element) {
         return {
