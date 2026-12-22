@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EvidenceRun } from "@4lothru/guide-schema";
 import { resetRepoConnectionState } from "./repo";
 import { configureViewerRuntime, resetViewerRuntime } from "./runtime";
-import { decodeEvidenceShareHash, loadSharedEvidenceRuns, shareEvidenceRun } from "./shared-evidence";
+import {
+  decodeEvidenceShareHash,
+  loadSharedEvidenceRuns,
+  screenshotFileExtension,
+  shareEvidenceRun,
+} from "./shared-evidence";
 
 const run: EvidenceRun = {
   id: "run-share-1",
@@ -69,5 +74,32 @@ describe("shared evidence with local 4lothru API", () => {
     const hash = route.slice(route.indexOf("#"));
     expect(await decodeEvidenceShareHash(hash)).toEqual([run]);
     expect(await decodeEvidenceShareHash("")).toBeNull();
+  });
+
+  it("round-trips screenshots when images cannot be re-encoded and detects their extensions", async () => {
+    configureViewerRuntime({ embedded: true });
+    const fetchMock = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const runWithScreenshots: EvidenceRun = {
+      ...run,
+      steps: [
+        {
+          stepId: "step-1",
+          stepIndex: 0,
+          status: "passed",
+          screenshot: "data:image/jpeg;base64,abc",
+        },
+      ],
+      completionScreenshot: "data:image/webp;base64,def",
+    };
+
+    const route = await shareEvidenceRun(runWithScreenshots);
+    expect(await decodeEvidenceShareHash(route.slice(route.indexOf("#")))).toEqual([runWithScreenshots]);
+    expect(screenshotFileExtension("data:image/jpeg;base64,abc")).toBe("jpg");
+    expect(screenshotFileExtension("data:image/webp;base64,def")).toBe("webp");
+    expect(screenshotFileExtension("data:image/png;base64,ghi")).toBe("png");
+    expect(screenshotFileExtension(undefined)).toBe("jpg");
   });
 });

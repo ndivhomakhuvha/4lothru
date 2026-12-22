@@ -90,7 +90,117 @@ function base64UrlToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-async function encodeEvidencePayload(runs: EvidenceRun[]): Promise<string> {
+interface ShareImagePreset {
+  maxDimension: number;
+  quality: number;
+}
+
+// Shared links carry their own screenshots, so keep them compact. The encoder
+// picks the highest-quality preset (starting from a sensible one for the number
+// of screenshots) that keeps the payload under the budget.
+const SHARE_IMAGE_PRESETS: ShareImagePreset[] = [
+  { maxDimension: 1280, quality: 0.5 },
+  { maxDimension: 960, quality: 0.45 },
+  { maxDimension: 800, quality: 0.4 },
+  { maxDimension: 640, quality: 0.35 },
+  { maxDimension: 480, quality: 0.3 },
+];
+const MAX_SHARE_HASH_LENGTH = 32_000;
+const COMPRESSIBLE_IMAGE_DATA_URL = /^data:image\/(?:jpeg|jpg|png|webp|gif|bmp|avif);/i;
+
+export function screenshotFileExtension(dataUrl: string | undefined): string {
+  const match = dataUrl?.match(/^data:image\/([a-z0-9.+-]+);/i);
+  if (!match?.[1]) return "jpg";
+  const subtype = match[1].toLowerCase();
+  if (subtype === "jpeg") return "jpg";
+  if (subtype === "svg+xml") return "svg";
+  return subtype;
+}
+
+function supportsImageReencoding(): boolean {
+  if (typeof document === "undefined" || typeof Image === "undefined") return false;
+  if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) return false;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    return typeof canvas.toDataURL === "function" && canvas.getContext("2d") !== null;
+  } catch {
+    return false;
+  }
+}
+
+function loadImageElement(source: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Could not load the screenshot."));
+    image.src = source;
+  });
+}
+
+async function reencodeImageForShare(
+  source: string,
+  preset: ShareImagePreset,
+): Promise<string | undefined> {
+  if (!COMPRESSIBLE_IMAGE_DATA_URL.test(source)) return undefined;
+  try {
+    const image = await loadImageElement(source);
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (width <= 0 || height <= 0) return undefined;
+    const scale = Math.min(1, preset.maxDimension / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return undefined;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    let result = canvas.toDataURL("image/webp", preset.quality);
+    if (!result.startsWith("data:image/webp")) {
+      result = canvas.toDataURL("image/jpeg", preset.quality);
+    }
+    if (!result.startsWith("data:image/") || result.length >= source.length) return undefined;
+    return result;
+  } catch {
+    return undefined;
+  }
+}
+
+async function compactRunsForShare(runs: EvidenceRun[], preset: ShareImagePreset): Promise<EvidenceRun[]> {
+  const cache = new Map<string, Promise<string | undefined>>();
+  const compactImage = (source: string | undefined): Promise<string | undefined> | undefined => {
+    if (!source) return undefined;
+    let pending = cache.get(source);
+    if (!pending) {
+      pending = reencodeImageForShare(source, preset);
+      cache.set(source, pending);
+    }
+    return pending;
+  };
+
+  return Promise.all(
+    runs.map(async (run) => {
+      const [completionScreenshot, steps] = await Promise.all([
+        compactImage(run.completionScreenshot),
+        Promise.all(
+          run.steps.map(async (step) => {
+            if (!step.screenshot) return step;
+            const screenshot = await compactImage(step.screenshot);
+            return screenshot ? { ...step, screenshot } : step;
+          }),
+        ),
+      ]);
+      return {
+        ...run,
+        ...(completionScreenshot ? { completionScreenshot } : {}),
+        steps,
+      };
+    }),
+  );
+}
+
+async function encodeRunsPayload(runs: EvidenceRun[]): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(runs));
   if (typeof CompressionStream !== "undefined") {
     try {
@@ -103,6 +213,33 @@ async function encodeEvidencePayload(runs: EvidenceRun[]): Promise<string> {
     }
   }
   return `j${bytesToBase64Url(bytes)}`;
+}
+
+function countRunScreenshots(runs: EvidenceRun[]): number {
+  let count = 0;
+  for (const run of runs) {
+    if (run.completionScreenshot) count += 1;
+    for (const step of run.steps) {
+      if (step.screenshot) count += 1;
+    }
+  }
+  return count;
+}
+
+async function encodeEvidencePayload(runs: EvidenceRun[]): Promise<string> {
+  const screenshotCount = countRunScreenshots(runs);
+  if (screenshotCount > 0 && supportsImageReencoding()) {
+    const startIndex = Math.min(SHARE_IMAGE_PRESETS.length - 1, Math.floor(Math.log2(screenshotCount)));
+    let smallest: string | undefined;
+    for (let index = startIndex; index < SHARE_IMAGE_PRESETS.length; index += 1) {
+      const compact = await compactRunsForShare(runs, SHARE_IMAGE_PRESETS[index]!);
+      const payload = await encodeRunsPayload(compact);
+      if (payload.length + "evidence=".length <= MAX_SHARE_HASH_LENGTH) return payload;
+      smallest = payload;
+    }
+    if (smallest) return smallest;
+  }
+  return encodeRunsPayload(runs);
 }
 
 /** Decodes a self-contained evidence payload from a shared link's `#evidence=...` hash. */

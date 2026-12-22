@@ -6,6 +6,7 @@ import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
 import {
   decodeEvidenceShareHash,
   loadSharedEvidenceRuns,
+  screenshotFileExtension,
   sharedEvidenceCollectionRoute,
 } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
@@ -279,7 +280,7 @@ export default function SharedEvidencePage() {
                             <img src={step.screenshot} alt={`Screenshot for ${step.stepId}`} />
                             <a
                               href={step.screenshot}
-                              download={`${run.id}-${step.stepIndex + 1}-${step.stepId}.jpg`}
+                              download={`${run.id}-${step.stepIndex + 1}-${step.stepId}.${screenshotFileExtension(step.screenshot)}`}
                             >
                               Download screenshot
                             </a>
@@ -303,7 +304,7 @@ export default function SharedEvidencePage() {
                         />
                         <a
                           href={run.completionScreenshot}
-                          download={`${run.id}-completion.jpg`}
+                          download={`${run.id}-completion.${screenshotFileExtension(run.completionScreenshot)}`}
                         >
                           Download screenshot
                         </a>

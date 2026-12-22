@@ -14,6 +14,7 @@ import TicketEditor from "../components/TicketEditor";
 import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
 import {
   loadSharedEvidenceRuns,
+  screenshotFileExtension,
   shareEvidenceLink,
   shareEvidenceRuns,
   sharedEvidenceCollectionRoute,
@@ -401,7 +402,7 @@ export default function EvidencePage() {
                         <img src={step.screenshot} alt={`Screenshot for ${step.stepId}`} />
                         <a
                           href={step.screenshot}
-                          download={`${run.id}-${step.stepIndex + 1}-${step.stepId}.jpg`}
+                          download={`${run.id}-${step.stepIndex + 1}-${step.stepId}.${screenshotFileExtension(step.screenshot)}`}
                         >
                           Download screenshot
                         </a>
@@ -425,7 +426,7 @@ export default function EvidencePage() {
                     />
                     <a
                       href={run.completionScreenshot}
-                      download={`${run.id}-completion.jpg`}
+                      download={`${run.id}-completion.${screenshotFileExtension(run.completionScreenshot)}`}
                     >
                       Download screenshot
                     </a>
