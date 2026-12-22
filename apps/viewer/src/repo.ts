@@ -278,6 +278,20 @@ export async function removeGuideFromRepo(release: string, guideId: string): Pro
   if (repoApiBase) await removeGuideFromApi(repoApiBase, release, guideId);
 }
 
+export async function getEvidenceApiBaseUrl(): Promise<string | null> {
+  if (repoApiBase) return repoApiBase;
+  if (getViewerRuntime().embedded && isLocalHostname(window.location.hostname)) {
+    const detected = await detectRepoApi();
+    if (detected) {
+      repoApiBase = detected;
+      setRepoApiPreference(true);
+      notifyRepoStatus();
+      return detected;
+    }
+  }
+  return null;
+}
+
 function evidenceKey(run: Pick<EvidenceRun, "release" | "guideId" | "id">): string {
   return `${run.release}::${run.guideId}::${run.id}`;
 }

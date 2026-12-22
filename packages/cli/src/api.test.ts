@@ -102,6 +102,14 @@ describe("local file API", () => {
     const file = path.join(cwd, "evidence", "2099.01.01", "GUIDE-1", "run-api-1.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ id: "run-api-1", status: "passed" });
 
+    const one = await fetch(`${server.url}/__4lothru/evidence/2099.01.01/GUIDE-1/run-api-1`);
+    expect(one.status).toBe(200);
+    expect(await one.json()).toMatchObject({ id: "run-api-1", release: "2099.01.01", guideId: "GUIDE-1" });
+
+    const collection = await fetch(`${server.url}/__4lothru/evidence/2099.01.01/GUIDE-1`);
+    expect(collection.status).toBe(200);
+    expect(await collection.json()).toMatchObject({ runs: [{ id: "run-api-1" }] });
+
     const removed = await fetch(`${server.url}/__4lothru/evidence/2099.01.01/GUIDE-1/run-api-1`, {
       method: "DELETE",
     });

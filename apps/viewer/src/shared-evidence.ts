@@ -1,4 +1,7 @@
 import { EvidenceRunSchema, type EvidenceRun } from "@4lothru/guide-schema";
+import { getViewerRuntime } from "./runtime";
+import { getEvidenceApiBaseUrl } from "./repo";
+import { removeEvidenceRunFromApi, saveEvidenceRunToApi } from "./repo-files";
 
 export type SharedEvidenceIdentity = Pick<EvidenceRun, "release" | "guideId" | "id">;
 export type SharedEvidenceCollection = Pick<EvidenceRun, "release" | "guideId">;
@@ -22,6 +25,19 @@ export function sharedEvidenceCollectionDataUrl(collection?: SharedEvidenceColle
 
 /** Persists runs to the viewer server's local shared-evidence folder and returns their share paths. */
 export async function shareEvidenceRuns(runs: EvidenceRun[]): Promise<string[]> {
+  if (getViewerRuntime().embedded) {
+    const apiBase = await getEvidenceApiBaseUrl();
+    if (!apiBase) {
+      throw new Error(
+        "Could not share evidence. Keep `npx 4lothru api` running locally to create shareable evidence links.",
+      );
+    }
+    for (const run of runs) {
+      await saveEvidenceRunToApi(apiBase, run);
+    }
+    return runs.map(sharedEvidenceRoute);
+  }
+
   let response: Response;
   try {
     response = await fetch("/__4lothru/shared-evidence", {
@@ -65,6 +81,16 @@ export async function shareEvidenceRun(run: EvidenceRun): Promise<string> {
 
 /** Updates an already-shared run file. Returns false when the run has not been shared. */
 export async function updateSharedEvidenceRun(run: EvidenceRun): Promise<boolean> {
+  if (getViewerRuntime().embedded) {
+    const apiBase = await getEvidenceApiBaseUrl();
+    if (!apiBase) return false;
+    try {
+      await saveEvidenceRunToApi(apiBase, run);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     const response = await fetch(sharedEvidenceDataUrl(run), {
       method: "PUT",
@@ -79,6 +105,12 @@ export async function updateSharedEvidenceRun(run: EvidenceRun): Promise<boolean
 
 /** Deletes the shared run file if it exists. */
 export async function deleteSharedEvidenceRun(evidence: SharedEvidenceIdentity): Promise<boolean> {
+  if (getViewerRuntime().embedded) {
+    const apiBase = await getEvidenceApiBaseUrl();
+    if (!apiBase) return false;
+    await removeEvidenceRunFromApi(apiBase, evidence);
+    return true;
+  }
   try {
     const response = await fetch(sharedEvidenceDataUrl(evidence), { method: "DELETE" });
     if (!response.ok) return false;
@@ -115,6 +147,26 @@ export async function loadSharedEvidenceRuns(options: {
   runId?: string;
 }): Promise<EvidenceRun[]> {
   const { release, guideId, runId } = options;
+  if (getViewerRuntime().embedded) {
+    const apiBase = await getEvidenceApiBaseUrl();
+    if (apiBase) {
+      const segments = [release, guideId, runId]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => encodeURIComponent(value));
+      const response = await fetch(`${apiBase}/__4lothru/evidence${segments.length ? `/${segments.join("/")}` : ""}`);
+      if (response.status === 404) {
+        throw new Error("This shared evidence was not found. Start the guide or share a run first.");
+      }
+      if (!response.ok) throw new Error(`Could not load evidence (${response.status}).`);
+      let raw: unknown;
+      try {
+        raw = await response.json();
+      } catch {
+        throw new Error("The evidence file is not valid JSON.");
+      }
+      return parseRuns(raw);
+    }
+  }
   const route =
     release && guideId && runId
       ? sharedEvidenceDataUrl({ release, guideId, id: runId })

@@ -85,6 +85,30 @@ function evidenceFile(cwd: string, release: string, guideId: string, runId: stri
   return file;
 }
 
+function readEvidenceRun(file: string): EvidenceRun | null {
+  try {
+    const parsed = EvidenceRunSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function sortEvidenceRuns(runs: EvidenceRun[]): EvidenceRun[] {
+  return runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+function listEvidenceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const fullPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...listEvidenceFiles(fullPath));
+    else if (entry.isFile() && entry.name.endsWith(".json") && entry.name !== "index.json") files.push(fullPath);
+  }
+  return files;
+}
+
 export async function startApiServer(options: ApiServerOptions = {}): Promise<ApiServerHandle> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const guidesRoot = path.join(cwd, "guides", "releases");
@@ -220,6 +244,51 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
           });
           return;
         }
+      }
+
+      const evidenceGetMatch =
+        method === "GET" ? /^\/__4lothru\/evidence(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?$/.exec(pathname) : null;
+      if (evidenceGetMatch) {
+        const release = evidenceGetMatch[1] ? decodeSegment(evidenceGetMatch[1]) : null;
+        const guideId = evidenceGetMatch[2] ? decodeSegment(evidenceGetMatch[2]) : null;
+        const runId = evidenceGetMatch[3] ? decodeSegment(evidenceGetMatch[3]) : null;
+        if ((evidenceGetMatch[1] && !release) || (evidenceGetMatch[2] && !guideId) || (evidenceGetMatch[3] && !runId)) {
+          sendJson(res, 400, { error: "Invalid evidence path." });
+          return;
+        }
+        if (runId && release && guideId) {
+          const file = evidenceFile(cwd, release, guideId, runId);
+          if (!file || !existsSync(file)) {
+            sendJson(res, 404, { error: "Evidence run not found." });
+            return;
+          }
+          const run = readEvidenceRun(file);
+          if (!run) {
+            sendJson(res, 422, { error: "Invalid evidence file." });
+            return;
+          }
+          sendJson(res, 200, run);
+          return;
+        }
+        const root = path.resolve(cwd, "evidence");
+        const directory =
+          release && guideId
+            ? path.resolve(root, release, guideId)
+            : release
+              ? path.resolve(root, release)
+              : root;
+        const relative = path.relative(root, directory);
+        if (relative.startsWith("..") || path.isAbsolute(relative)) {
+          sendJson(res, 400, { error: "Invalid evidence path." });
+          return;
+        }
+        const runs = sortEvidenceRuns(
+          listEvidenceFiles(directory)
+            .map(readEvidenceRun)
+            .filter((run): run is EvidenceRun => run !== null),
+        );
+        sendJson(res, 200, { runs });
+        return;
       }
 
       if (

@@ -83,8 +83,10 @@ export function ViewerShell() {
         // copied run/guide evidence links keep working in a private window or
         // another browser without the original browser's IndexedDB.
         if (parsed.data.status !== "running") {
-          await shareEvidenceRun(parsed.data).catch(() => undefined);
           const persisted = await persistEvidenceRun(parsed.data);
+          if (!getViewerRuntime().embedded) {
+            await shareEvidenceRun(parsed.data).catch(() => undefined);
+          }
           if (persisted.writtenPath) setViewerNotice(persisted.notice);
           else if (persisted.notice && getViewerRuntime().embedded) setViewerNotice(persisted.notice);
         }
