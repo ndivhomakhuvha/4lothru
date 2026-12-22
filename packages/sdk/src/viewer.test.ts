@@ -200,6 +200,32 @@ describe("mountViewer", () => {
     }
   });
 
+  it("opens self-contained shared evidence links without a backend", async () => {
+    const run = {
+      id: "shared-run-1",
+      guideId: "PAY-1245",
+      release: "2026.08.26",
+      title: "Shared recorded guide",
+      status: "passed",
+      startedAt: "2026-12-22T09:00:00.000Z",
+      steps: [],
+    };
+    const payload = Buffer.from(JSON.stringify([run]), "utf8").toString("base64url");
+    window.history.replaceState({}, "", `/4lothru/shared-evidence/2026.08.26/PAY-1245/shared-run-1#evidence=j${payload}`);
+    mockCatalogResponse();
+    const handle = mountViewer({});
+    try {
+      await handle.ready;
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("Shared test evidence");
+        expect(document.body.textContent).toContain("Shared recorded guide");
+      });
+    } finally {
+      handle.destroy();
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it("mounts a deep-linked viewer route inside the host path", async () => {
     window.history.replaceState({}, "", "/4lothru/g/2026.08.26/PAY-1245/evidence?run=missing");
     mockCatalogResponse();
