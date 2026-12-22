@@ -104,8 +104,11 @@ const SHARE_IMAGE_PRESETS: ShareImagePreset[] = [
   { maxDimension: 800, quality: 0.4 },
   { maxDimension: 640, quality: 0.35 },
   { maxDimension: 480, quality: 0.3 },
+  { maxDimension: 400, quality: 0.25 },
+  { maxDimension: 320, quality: 0.2 },
+  { maxDimension: 240, quality: 0.15 },
 ];
-const MAX_SHARE_HASH_LENGTH = 32_000;
+const MAX_SHARE_HASH_LENGTH = 5_000;
 const COMPRESSIBLE_IMAGE_DATA_URL = /^data:image\/(?:jpeg|jpg|png|webp|gif|bmp|avif);/i;
 
 export function screenshotFileExtension(dataUrl: string | undefined): string {

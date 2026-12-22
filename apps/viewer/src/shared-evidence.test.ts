@@ -102,6 +102,83 @@ describe("shared evidence with local 4lothru API", () => {
     expect(await loadShortLinkRuns("AbCd1234")).toEqual([run]);
   });
 
+  it("steps down screenshot previews until the self-contained link fits the compact budget", async () => {
+    configureViewerRuntime({ embedded: true });
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new Error("offline");
+    }));
+    vi.stubGlobal("navigator", { ...window.navigator, userAgent: "test-browser" });
+    vi.stubGlobal("CompressionStream", undefined);
+
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      naturalWidth = 1000;
+      naturalHeight = 500;
+      seed = 0;
+      set src(value: string) {
+        this.seed = value.charCodeAt(value.length - 1);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+
+    const renderedWidths: number[] = [];
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+      const element = originalCreateElement(tagName, options);
+      if (tagName !== "canvas") return element;
+      const canvas = element as HTMLCanvasElement;
+      let seed = 1;
+      Object.defineProperty(canvas, "getContext", {
+        configurable: true,
+        value: () => ({
+          drawImage: (image: FakeImage) => {
+            seed = image.seed;
+          },
+        }),
+      });
+      Object.defineProperty(canvas, "toDataURL", {
+        configurable: true,
+        value: () => {
+          renderedWidths.push(canvas.width);
+          const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+          const length = Math.round(canvas.width * 1.8) + 20;
+          let state = seed * 9973 + canvas.width;
+          let data = "";
+          for (let index = 0; index < length; index += 1) {
+            state = (state * 1664525 + 1013904223) >>> 0;
+            data += alphabet[state % alphabet.length];
+          }
+          return `data:image/webp;base64,${data}`;
+        },
+      });
+      return canvas;
+    }) as typeof document.createElement);
+
+    const source = (index: number) => `data:image/jpeg;base64,${"A".repeat(20_000)}${index}`;
+    const runWithScreenshots: EvidenceRun = {
+      ...run,
+      steps: [0, 1, 2, 3].map((index) => ({
+        stepId: `step-${index + 1}`,
+        stepIndex: index,
+        status: "passed",
+        screenshot: source(index),
+      })),
+      completionScreenshot: source(4),
+    };
+
+    const route = await shareEvidenceRun(runWithScreenshots);
+    const hash = route.slice(route.indexOf("#"));
+
+    expect(hash.length).toBeLessThanOrEqual(5_010);
+    expect(renderedWidths).toContain(320);
+    expect(renderedWidths).not.toContain(240);
+    expect(await decodeEvidenceShareHash(hash)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: run.id })]),
+    );
+  });
+
   it("round-trips screenshots when images cannot be re-encoded and detects their extensions", async () => {
     configureViewerRuntime({ embedded: true });
     const fetchMock = vi.fn(async () => {
