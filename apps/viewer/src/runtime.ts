@@ -38,6 +38,36 @@ export function normalizeGuideBaseUrl(value: string | undefined): string {
   return trimmed.replace(/\/+$/, "") || "/guides";
 }
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function isLocalHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return LOCAL_HOSTNAMES.has(normalized) || normalized.endsWith(".localhost");
+}
+
+/**
+ * Authoring (creating releases, recording/importing guides, connecting repo
+ * folders) is intentionally available only in local development. Deployed
+ * environments are read-only testers.
+ */
+export function canAuthorLocally(config: ViewerRuntimeConfig = getViewerRuntime()): boolean {
+  if (!config.embedded) return true;
+  if (typeof window === "undefined") return false;
+  return isLocalHostname(window.location.hostname);
+}
+
+/**
+ * In the built-in viewer, guides run against the environment that is serving
+ * the viewer (test.com stays test.com), preserving the recorded path/query.
+ * The standalone dev viewer keeps the guide's original target URL, which may
+ * point at a separate demo application origin.
+ */
+export function resolveGuideStartUrl(startUrl: string): URL {
+  const url = new URL(startUrl, window.location.href);
+  if (!getViewerRuntime().embedded) return url;
+  return new URL(`${url.pathname}${url.search}${url.hash}`, window.location.origin);
+}
+
 export function guideResourceUrl(release: string, guideId: string): string {
   const base = normalizeGuideBaseUrl(runtime.guideBaseUrl);
   return `${base}/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`;

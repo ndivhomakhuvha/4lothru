@@ -21,6 +21,7 @@ import {
 } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 import { persistEvidenceRun, syncEvidenceRunsToRepo } from "../repo";
+import { canAuthorLocally } from "../runtime";
 
 function statusLabel(status: string): string {
   if (status === "passed") return "Passed";
@@ -41,6 +42,7 @@ export default function EvidencePage() {
   const [error, setError] = useState("");
   const location = useLocation();
   const selectedRun = new URLSearchParams(location.search).get("run");
+  const canAuthor = canAuthorLocally();
 
   const load = useCallback(async () => {
     const [local, shared] = await Promise.all([
@@ -215,27 +217,35 @@ export default function EvidencePage() {
             {feature ? ` · feature: ${feature}` : ""}
           </p>
           <p className="hint">
-            Evidence files are written to <code>evidence/&lt;release&gt;/&lt;guideId&gt;/&lt;runId&gt;.json</code>{" "}
-            when a repo folder or the local <code>4lothru api</code> is connected; otherwise runs stay in this
-            browser&apos;s IndexedDB.
+            {canAuthor ? (
+              <>
+                Evidence files are written to{" "}
+                <code>evidence/&lt;release&gt;/&lt;guideId&gt;/&lt;runId&gt;.json</code> when a repo folder or the
+                local <code>4lothru api</code> is connected; otherwise runs stay in this browser&apos;s IndexedDB.
+              </>
+            ) : (
+              "Evidence runs from this environment are stored locally in this browser."
+            )}
           </p>
         </div>
         <div className="evidence-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={displayedRuns.length === 0 || sharingAll}
-            title="Writes the displayed runs to the local shared-evidence folder and copies a link others can open."
-            onClick={() => void shareAllRuns()}
-          >
-            {sharingAll
-              ? "Sharing…"
-              : selectedRun
-                ? "Share run"
-                : release && guideId
-                  ? "Share all runs"
-                  : "Share evidence"}
-          </button>
+          {canAuthor ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={displayedRuns.length === 0 || sharingAll}
+              title="Writes the displayed runs to the local shared-evidence folder and copies a link others can open."
+              onClick={() => void shareAllRuns()}
+            >
+              {sharingAll
+                ? "Sharing…"
+                : selectedRun
+                  ? "Share run"
+                  : release && guideId
+                    ? "Share all runs"
+                    : "Share evidence"}
+            </button>
+          ) : null}
           <button type="button" className="btn btn-secondary" disabled={displayedRuns.length === 0} onClick={downloadBundle}>
             Download JSON
           </button>
@@ -247,18 +257,20 @@ export default function EvidencePage() {
           >
             Download report
           </button>
-          <label className="btn btn-secondary file-button">
-            Import evidence
-            <input
-              type="file"
-              accept=".json,application/json"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void importBundle(file);
-                event.target.value = "";
-              }}
-            />
-          </label>
+          {canAuthor ? (
+            <label className="btn btn-secondary file-button">
+              Import evidence
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void importBundle(file);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          ) : null}
         </div>
       </header>
 
@@ -333,14 +345,16 @@ export default function EvidencePage() {
                   </p>
                 </div>
                 <div className="evidence-run-actions">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={sharingRunId === run.id}
-                    onClick={() => void shareRun(run)}
-                  >
-                    {sharingRunId === run.id ? "Sharing…" : "Share run"}
-                  </button>
+                  {canAuthor ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={sharingRunId === run.id}
+                      onClick={() => void shareRun(run)}
+                    >
+                      {sharingRunId === run.id ? "Sharing…" : "Share run"}
+                    </button>
+                  ) : null}
                   <button type="button" className="btn btn-secondary" onClick={() => startRename(run)}>
                     Rename
                   </button>

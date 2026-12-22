@@ -495,6 +495,17 @@ export class TrailEngine implements TrailHandle {
 
   private restart(): void {
     const destination = new URL(this.guide.start.url, window.location.origin);
+    const current = window.location;
+    const local = (hostname: string) =>
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]" ||
+      hostname.endsWith(".localhost");
+    if (!local(current.hostname) && local(destination.hostname)) {
+      destination.protocol = current.protocol;
+      destination.host = current.host;
+    }
     destination.searchParams.set("trail", this.guide.id);
     destination.searchParams.set("release", this.release);
 

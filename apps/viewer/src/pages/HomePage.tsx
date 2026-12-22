@@ -7,11 +7,12 @@ import CreateReleaseControl from "../components/CreateReleaseControl";
 import RenameReleaseControl from "../components/RenameReleaseControl";
 import { deleteRelease, listCatalogReleases, renameRelease } from "../guide-admin";
 import { connectRepoFolder, useRepoStatus } from "../repo";
-import { markViewerReady, setViewerNotice } from "../runtime";
+import { canAuthorLocally, markViewerReady, setViewerNotice } from "../runtime";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const canAuthor = canAuthorLocally();
   const repoStatus = useRepoStatus();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
   const [catalogReleases, setCatalogReleases] = useState<string[]>([]);
@@ -133,38 +134,48 @@ export default function HomePage() {
           </p>
         </div>
         <div className="header-actions">
-          <CreateReleaseControl
-            onCreated={(release) => navigate(`/releases/${encodeURIComponent(release)}`)}
-          />
-          <Link className="btn btn-primary" to="/record">
-            ● Record a guide
-          </Link>
-          <Link className="btn btn-secondary" to="/editor">
-            Import YAML
-          </Link>
+          {canAuthor ? (
+            <CreateReleaseControl
+              onCreated={(release) => navigate(`/releases/${encodeURIComponent(release)}`)}
+            />
+          ) : null}
+          {canAuthor ? (
+            <Link className="btn btn-primary" to="/record">
+              ● Record a guide
+            </Link>
+          ) : null}
+          {canAuthor ? (
+            <Link className="btn btn-secondary" to="/editor">
+              Import YAML
+            </Link>
+          ) : null}
           <Link className="btn btn-secondary" to="/evidence">
             Evidence
           </Link>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={connectingRepo}
-            onClick={() => void handleConnectRepo()}
-          >
-            {connectingRepo
-              ? "Connecting…"
-              : repoStatus.connected
-                ? "Change repo folder"
-                : "Connect repo folder"}
-          </button>
-          <label className="settings-toggle">
-            <input
-              type="checkbox"
-              checked={recordingEnabled}
-              onChange={(event) => toggleRecording(event.target.checked)}
-            />
-            <span>Allow recording</span>
-          </label>
+          {canAuthor ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={connectingRepo}
+              onClick={() => void handleConnectRepo()}
+            >
+              {connectingRepo
+                ? "Connecting…"
+                : repoStatus.connected
+                  ? "Change repo folder"
+                  : "Connect repo folder"}
+            </button>
+          ) : null}
+          {canAuthor ? (
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={recordingEnabled}
+                onChange={(event) => toggleRecording(event.target.checked)}
+              />
+              <span>Allow recording</span>
+            </label>
+          ) : null}
         </div>
       </header>
 
@@ -173,12 +184,21 @@ export default function HomePage() {
       {state === "error" ? (
         <div className="error-card">
           <h2>Unable to load guides</h2>
-          <p>Check that the guide catalog is available at <code>/guides/index.json</code>, or import a guide YAML.</p>
+          <p>
+            Check that the guide catalog is available at <code>/guides/index.json</code>
+            {canAuthor ? ", or import a guide YAML." : "."}
+          </p>
         </div>
       ) : null}
       {state === "ready" && releases.length === 0 ? (
         <p className="hint">
-          No guides are available. <Link to="/editor">Import a recorded YAML guide</Link> to get started.
+          {canAuthor ? (
+            <>
+              No guides are available. <Link to="/editor">Import a recorded YAML guide</Link> to get started.
+            </>
+          ) : (
+            "No guides are available for this environment."
+          )}
         </p>
       ) : null}
       <div className="guide-list">
@@ -198,18 +218,22 @@ export default function HomePage() {
                 </div>
                 <span>View guides →</span>
               </Link>
-              <RenameReleaseControl
-                release={release}
-                compact
-                onRename={(nextRelease) => handleRenameRelease(release, nextRelease)}
-              />
-              <button
-                type="button"
-                className="link-button run-action-danger"
-                onClick={() => void handleDeleteRelease(release)}
-              >
-                Delete release
-              </button>
+              {canAuthor ? (
+                <>
+                  <RenameReleaseControl
+                    release={release}
+                    compact
+                    onRename={(nextRelease) => handleRenameRelease(release, nextRelease)}
+                  />
+                  <button
+                    type="button"
+                    className="link-button run-action-danger"
+                    onClick={() => void handleDeleteRelease(release)}
+                  >
+                    Delete release
+                  </button>
+                </>
+              ) : null}
             </div>
           );
         })}
