@@ -5,6 +5,7 @@ import { configureViewerRuntime, resetViewerRuntime } from "./runtime";
 import {
   decodeEvidenceShareHash,
   loadSharedEvidenceRuns,
+  loadShortLinkRuns,
   screenshotFileExtension,
   shareEvidenceRun,
 } from "./shared-evidence";
@@ -74,6 +75,31 @@ describe("shared evidence with local 4lothru API", () => {
     const hash = route.slice(route.indexOf("#"));
     expect(await decodeEvidenceShareHash(hash)).toEqual([run]);
     expect(await decodeEvidenceShareHash("")).toBeNull();
+  });
+
+  it("creates and loads short evidence links through the local short-link server", async () => {
+    configureViewerRuntime({ embedded: true });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "http://localhost:4317/__4lothru/health") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, shortLinks: true }) };
+      }
+      if (url === "http://localhost:4317/__4lothru/evidence" && init?.method === "PUT") {
+        return { ok: true, status: 200, json: async () => ({ path: "evidence/My Res/RECORDED-GUIDE/run-share-1.json" }) };
+      }
+      if (url === "http://localhost:4317/__4lothru/short-links" && init?.method === "POST") {
+        return { ok: true, status: 201, json: async () => ({ id: "AbCd1234", url: "/s/AbCd1234" }) };
+      }
+      if (url === "http://localhost:4317/__4lothru/short-links/AbCd1234") {
+        return { ok: true, status: 200, json: async () => ({ id: "AbCd1234", runs: [run] }) };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const route = await shareEvidenceRun(run);
+    expect(route).toBe("/s/AbCd1234");
+    expect(await loadShortLinkRuns("AbCd1234")).toEqual([run]);
   });
 
   it("round-trips screenshots when images cannot be re-encoded and detects their extensions", async () => {

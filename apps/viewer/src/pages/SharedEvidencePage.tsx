@@ -6,6 +6,7 @@ import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
 import {
   decodeEvidenceShareHash,
   loadSharedEvidenceRuns,
+  loadShortLinkRuns,
   screenshotFileExtension,
   sharedEvidenceCollectionRoute,
 } from "../shared-evidence";
@@ -18,7 +19,12 @@ function statusLabel(status: string): string {
 }
 
 export default function SharedEvidencePage() {
-  const { release, guideId, runId } = useParams<{ release?: string; guideId?: string; runId?: string }>();
+  const { release, guideId, runId, shortId } = useParams<{
+    release?: string;
+    guideId?: string;
+    runId?: string;
+    shortId?: string;
+  }>();
   const location = useLocation();
   const [runs, setRuns] = useState<EvidenceRun[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,20 +40,24 @@ export default function SharedEvidencePage() {
     setNotice("");
     void (async () => {
       try {
-        const fromHash = location.hash ? await decodeEvidenceShareHash(location.hash) : null;
         let loaded: EvidenceRun[];
-        if (fromHash) {
-          loaded = fromHash.filter(
-            (run) =>
-              (!release || run.release === release) &&
-              (!guideId || run.guideId === guideId) &&
-              (!runId || run.id === runId),
-          );
-          if (loaded.length === 0) {
-            throw new Error("This shared evidence link does not contain evidence for this guide.");
-          }
+        if (shortId) {
+          loaded = await loadShortLinkRuns(shortId);
         } else {
-          loaded = await loadSharedEvidenceRuns({ release, guideId, runId });
+          const fromHash = location.hash ? await decodeEvidenceShareHash(location.hash) : null;
+          if (fromHash) {
+            loaded = fromHash.filter(
+              (run) =>
+                (!release || run.release === release) &&
+                (!guideId || run.guideId === guideId) &&
+                (!runId || run.id === runId),
+            );
+            if (loaded.length === 0) {
+              throw new Error("This shared evidence link does not contain evidence for this guide.");
+            }
+          } else {
+            loaded = await loadSharedEvidenceRuns({ release, guideId, runId });
+          }
         }
         if (cancelled) return;
         setRuns(loaded);
@@ -62,9 +72,10 @@ export default function SharedEvidencePage() {
     return () => {
       cancelled = true;
     };
-  }, [release, guideId, runId, location.hash]);
+  }, [release, guideId, runId, shortId, location.hash]);
 
   const title = useMemo(() => {
+    if (shortId) return runs[0]?.title ?? runs[0]?.guideId ?? "Shared evidence";
     if (runId) return runs[0]?.title ?? runs[0]?.guideId ?? runId;
     if (guideId) return runs[0]?.title ?? guideId;
     return "Shared evidence";
@@ -72,6 +83,8 @@ export default function SharedEvidencePage() {
 
   const feature = runs[0]?.feature;
   const collectionRoute = release && guideId ? sharedEvidenceCollectionRoute({ release, guideId }) : "/shared-evidence";
+  const backRelease = release ?? runs[0]?.release;
+  const backGuideId = guideId ?? runs[0]?.guideId;
 
   async function saveToBrowser() {
     if (runs.length === 0) return;
@@ -121,8 +134,8 @@ export default function SharedEvidencePage() {
 
   return (
     <div className="catalog-page evidence-page">
-      <Link className="back-link" to={release && guideId ? `/g/${release}/${guideId}` : "/"}>
-        ← {release && guideId ? "Back to guide" : "All releases"}
+      <Link className="back-link" to={backRelease && backGuideId ? `/g/${backRelease}/${backGuideId}` : "/"}>
+        ← {backRelease && backGuideId ? "Back to guide" : "All releases"}
       </Link>
 
       {loading ? <p className="hint">Loading shared evidence&hellip;</p> : null}
@@ -136,7 +149,11 @@ export default function SharedEvidencePage() {
               <p className="eyebrow">Shared test evidence</p>
               <h1>{title}</h1>
               <p className="hint">
-                {release && guideId ? `${release} / ${guideId}` : "Every shared guide run"}
+                {release && guideId
+                  ? `${release} / ${guideId}`
+                  : runs[0]
+                    ? `${runs[0].release} / ${runs[0].guideId}`
+                    : "Every shared guide run"}
                 {feature ? ` · feature: ${feature}` : ""}
                 {runs.length > 0 ? ` · ${runs.length} run(s)` : ""}
               </p>

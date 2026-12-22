@@ -42,6 +42,7 @@ function ViewerRoutes() {
       <Route path="/shared-evidence" element={<SharedEvidencePage />} />
       <Route path="/shared-evidence/:release/:guideId" element={<SharedEvidencePage />} />
       <Route path="/shared-evidence/:release/:guideId/:runId" element={<SharedEvidencePage />} />
+      <Route path="/s/:shortId" element={<SharedEvidencePage />} />
       <Route path="/record" element={<LocalOnly><RecordPage /></LocalOnly>} />
       <Route path="/editor" element={<LocalOnly><EditorPage /></LocalOnly>} />
       <Route path="/editor/:release/:guideId" element={<LocalOnly><EditorPage /></LocalOnly>} />

@@ -223,11 +223,12 @@ export default function EvidencePage() {
             {canAuthor ? (
               <>
                 Evidence files are written to{" "}
-                <code>evidence/&lt;release&gt;/&lt;guideId&gt;/&lt;runId&gt;.json</code> when a repo folder or the
-                local <code>4lothru api</code> is connected; otherwise runs stay in this browser&apos;s IndexedDB.
+                <code>evidence/&lt;release&gt;/&lt;guideId&gt;/&lt;runId&gt;.json</code> when a repo folder or the local{" "}
+                <code>4lothru</code> service is connected; otherwise runs stay in this browser&apos;s IndexedDB. Sharing
+                creates a short link when the local short-link service is running.
               </>
             ) : (
-              "Evidence runs from this environment are stored locally in this browser. Sharing copies a self-contained link containing the evidence."
+              "Evidence runs from this environment are stored locally in this browser. Sharing creates a short link when the local 4lothru service is reachable, otherwise it copies a self-contained link containing the evidence."
             )}
           </p>
         </div>

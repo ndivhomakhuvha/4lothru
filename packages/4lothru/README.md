@@ -192,13 +192,19 @@ The built-in viewer also includes the local viewer actions:
 - **Evidence** — inspect locally saved runs and screenshots, rename/delete runs, and download JSON or an HTML report.
 - **Open release** — inspect a release, its guides, guide details, tickets, and run history before running a guide.
 
-Everything works from the app's own origin with browser-local storage; no separate viewer server or database is required. Browsers without directory-picker support (for example Firefox/Safari) can start the local file API in another terminal:
+Everything works from the app's own origin with browser-local storage; no separate viewer server or database is required. The local `4lothru dev` command starts your app dev server together with a local file and short-link API on `http://127.0.0.1:4317` (installing/initializing wraps your existing `dev` or `start` script to use it automatically):
+
+```bash
+npx 4lothru dev -- npm run dev
+```
+
+`Trail.init()` and the built-in viewer detect the local service automatically, create short evidence links such as `/4lothru/s/<id>`, and fall back to compact self-contained links when it is not running. The service stores short links under `.4lothru/short-links/`. You can also start just the service in another terminal:
 
 ```bash
 npx 4lothru api
 ```
 
-Then click **Connect repo folder** again in `/4lothru`; the viewer saves recorded/imported/edited guides and release folders into `guides/releases/` through that local-only API (`http://127.0.0.1:4317`). You can also use **Download YAML** + `npx 4lothru import <file>`.
+Then click **Connect repo folder** in `/4lothru`; the viewer saves recorded/imported/edited guides and release folders into `guides/releases/` through that local-only API (`http://127.0.0.1:4317`). You can also use **Download YAML** + `npx 4lothru import <file>`.
 
 Each guide links to its start URL with `?trail=<guideId>&release=<release>` added, so clicking a guide starts it in the application. Because the catalog is relative to the current origin, each environment shows the guides deployed with that environment.
 
@@ -274,7 +280,7 @@ steps:
 
 Running a guide from the viewer captures a screenshot per step and links it to the guide’s feature and ticket. Screenshots include a red arrow and action/value label pointing at the step target (added only to the captured image, not the live page). Evidence is saved locally in the browser (IndexedDB), and each guide page lists all recorded runs with links to their evidence. View it from the guide page or `/evidence`; rename or delete runs and their evidence, download screenshots, or export an HTML report/JSON bundle. Locally shared runs are also merged into the guide page and evidence list, and renaming/deleting updates their shared files too.
 
-To share evidence with someone else from the local viewer, use **Share all runs** (or **Share run** for one run). It writes runs to `evidence/<release>/<guideId>/<runId>.json` and copies a `/shared-evidence/...` link that renders all shared runs and screenshots in any browser that can reach the running viewer server. Keep the viewer running while the link is in use, or commit/deploy the exported `shared-evidence/` files with the viewer. Use `FOUR_LOTHRU_SHARED_EVIDENCE_DIR` to change the shared evidence folder. The plain `/g/<release>/<guideId>/evidence` page is browser-local and does not include runs from other browsers until they are shared or imported.
+To share evidence with someone else from the local viewer, use **Share all runs** (or **Share run** for one run). It writes runs to `evidence/<release>/<guideId>/<runId>.json` and copies a short `/s/<id>` link when the local short-link service is running (the link resolves while `4lothru dev` / `4lothru api` is running on that machine). Without the local service, including on deployed static environments, it falls back to a self-contained `/shared-evidence/...#evidence=...` link that renders all shared runs and screenshots without a backend. From the standalone viewer server, links use `/shared-evidence/...` and require that server or the exported `shared-evidence/` files to be available. Use `FOUR_LOTHRU_SHARED_EVIDENCE_DIR` to change the shared evidence folder. The plain `/g/<release>/<guideId>/evidence` page is browser-local and does not include runs from other browsers until they are shared or imported.
 
 ## CLI
 
@@ -284,6 +290,7 @@ npx 4lothru build
 npx 4lothru import <file.yaml>
 npx 4lothru check --base-url https://staging.example.com
 npx 4lothru init
+npx 4lothru dev -- npm run dev
 npx 4lothru api
 npx 4lothru preview
 ```
