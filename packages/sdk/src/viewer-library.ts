@@ -9,6 +9,8 @@ const LIBRARY_KEY = "4lothru:library";
 const TICKETS_KEY = "4lothru:tickets";
 const RELEASES_KEY = "4lothru:releases";
 const SETTINGS_KEY = "4lothru:settings";
+const HIDDEN_RELEASES_KEY = "4lothru:hidden-releases";
+const HIDDEN_GUIDES_KEY = "4lothru:hidden-guides";
 
 interface LocalGuideRecord {
   guide: Guide;
@@ -122,6 +124,8 @@ export function saveLocalGuide(guide: Guide): void {
   store[keyOf(guide.release, guide.id)] = { guide, savedAt: new Date().toISOString() };
   writeStorage(LIBRARY_KEY, store);
   addLocalRelease(guide.release);
+  unhideLocalRelease(guide.release);
+  unhideLocalGuide(guide.release, guide.id);
 }
 
 export function removeLocalGuide(release: string, guideId: string): void {
@@ -236,10 +240,58 @@ export function addLocalRelease(release: string): void {
   const releases = readReleaseStore();
   releases[name] = { name };
   writeReleaseStore(releases);
+  unhideLocalRelease(name);
 }
 
 export function loadLocalReleases(): string[] {
   return Object.keys(readReleaseStore());
+}
+
+function readStringSet(key: string): Set<string> {
+  try {
+    const raw = readStorageValue(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    return new Set(
+      Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [],
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStringSet(key: string, value: Set<string>): void {
+  writeStorageValue(key, JSON.stringify([...value]));
+}
+
+export function loadHiddenReleases(): string[] {
+  return [...readStringSet(HIDDEN_RELEASES_KEY)];
+}
+
+export function hideLocalRelease(release: string): void {
+  const hidden = readStringSet(HIDDEN_RELEASES_KEY);
+  hidden.add(release);
+  writeStringSet(HIDDEN_RELEASES_KEY, hidden);
+}
+
+export function unhideLocalRelease(release: string): void {
+  const hidden = readStringSet(HIDDEN_RELEASES_KEY);
+  if (hidden.delete(release)) writeStringSet(HIDDEN_RELEASES_KEY, hidden);
+}
+
+export function loadHiddenGuides(): string[] {
+  return [...readStringSet(HIDDEN_GUIDES_KEY)];
+}
+
+export function hideLocalGuide(release: string, guideId: string): void {
+  const hidden = readStringSet(HIDDEN_GUIDES_KEY);
+  hidden.add(keyOf(release, guideId));
+  writeStringSet(HIDDEN_GUIDES_KEY, hidden);
+}
+
+export function unhideLocalGuide(release: string, guideId: string): void {
+  const hidden = readStringSet(HIDDEN_GUIDES_KEY);
+  if (hidden.delete(keyOf(release, guideId))) writeStringSet(HIDDEN_GUIDES_KEY, hidden);
 }
 
 export function localGuideCatalogEntry(guide: Guide): GuideCatalogEntry {

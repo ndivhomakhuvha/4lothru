@@ -251,6 +251,7 @@ function updatePackageJson(cwd: string, answers: InitAnswers): void {
   if (answers.addCheckScript) {
     const scripts = (pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<string, string>;
     scripts["guides:check"] = "4lothru check";
+    scripts["guides:api"] = "4lothru api";
     pkg.scripts = scripts;
   }
 

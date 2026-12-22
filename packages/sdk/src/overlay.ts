@@ -16,9 +16,8 @@ const STYLES = `
   border-radius: 6px;
   box-shadow: 0 0 0 9999px rgba(15, 17, 26, 0.55);
   pointer-events: none;
-  transition: top 120ms ease, left 120ms ease, width 120ms ease, height 120ms ease;
 }
-.tg-blocker { position: fixed; z-index: 0; pointer-events: auto; }
+.tg-blocker { position: fixed; z-index: 0; pointer-events: auto; touch-action: auto; }
 .tg-panel {
   position: fixed;
   right: 20px;
@@ -26,6 +25,10 @@ const STYLES = `
   z-index: 2;
   width: 320px;
   max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: #12131a;
   color: #f4f5f7;
   border-radius: 12px;
@@ -113,7 +116,6 @@ export class Overlay {
   readonly spotlight: Spotlight;
   private readonly callbacks: OverlayCallbacks;
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
-  private readonly previousBodyOverflow: string;
   private readonly previouslyFocusedElement: HTMLElement | null;
   private focusTarget: HTMLElement | null = null;
 
@@ -141,9 +143,6 @@ export class Overlay {
       indicator.textContent = "● Recording screenshots";
       this.root.appendChild(indicator);
     }
-
-    this.previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
 
     this.keydownHandler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -252,9 +251,7 @@ export class Overlay {
   }
 
   scrollToTarget(element: HTMLElement): void {
-    document.body.style.overflow = this.previousBodyOverflow;
     element.scrollIntoView({ behavior: "auto", block: "center", inline: "nearest" });
-    document.body.style.overflow = "hidden";
   }
 
   setNextEnabled(enabled: boolean): void {
@@ -340,7 +337,6 @@ export class Overlay {
     if (this.keydownHandler) {
       document.removeEventListener("keydown", this.keydownHandler, true);
     }
-    document.body.style.overflow = this.previousBodyOverflow;
     this.root.remove();
     if (this.previouslyFocusedElement?.isConnected) {
       this.previouslyFocusedElement.focus({ preventScroll: true });

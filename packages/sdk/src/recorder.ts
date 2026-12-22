@@ -168,6 +168,19 @@ function targetFor(element: HTMLElement): Target {
     };
   }
 
+  const explicitRole = normalizeText(element.getAttribute("role"));
+  if (explicitRole) {
+    return {
+      role: explicitRole,
+      name:
+        normalizeText(element.textContent) ||
+        ariaLabel ||
+        normalizeText(element.getAttribute("title")) ||
+        explicitRole,
+      fingerprint,
+    };
+  }
+
   const text = normalizeText(element.textContent);
   if (text) return { text, fingerprint };
   return { selector: element.tagName.toLowerCase(), fingerprint };
@@ -248,6 +261,82 @@ function downloadText(text: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+function isFormControl(element: Element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement {
+  return (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLSelectElement ||
+    element instanceof HTMLTextAreaElement
+  );
+}
+
+function eventPath(event: Event): EventTarget[] {
+  if (typeof event.composedPath === "function") {
+    const path = event.composedPath();
+    if (path.length > 0) return path;
+  }
+  return event.target ? [event.target] : [];
+}
+
+function findMatchingElement(path: EventTarget[], selector: string): Element | null {
+  for (const node of path) {
+    if (!(node instanceof Element)) continue;
+    if (node.matches(selector)) return node;
+    const ancestor = node.closest(selector);
+    if (ancestor) return ancestor;
+  }
+  return null;
+}
+
+function resolveRecordedElement(event: Event): Element | null {
+  const path = eventPath(event);
+  if (path.length === 0) return null;
+
+  // Prefer native controls and explicit ARIA interactive roles anywhere in the
+  // composed path. This catches clicks on SVG icons/spans inside buttons,
+  // Material controls, and custom role=button components.
+  const interactiveSelector = [
+    "button",
+    "a",
+    "input",
+    "select",
+    "textarea",
+    "summary",
+    "label",
+    '[role="button"]',
+    '[role="link"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[role="switch"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    '[role="option"]',
+    '[contenteditable="true"]',
+  ].join(",");
+  const interactive = findMatchingElement(path, interactiveSelector);
+  if (interactive) return interactive;
+
+  const fallbackSelector = [
+    "[data-testid]",
+    "[tabindex]:not([tabindex='-1'])",
+    "[onclick]",
+    "tr",
+    "li",
+    "[class*='clickable']",
+    "[class*='button']",
+  ].join(",");
+  const fallback = findMatchingElement(path, fallbackSelector);
+  if (fallback) return fallback;
+
+  // Last resort: capture the clicked element itself unless it is the page shell.
+  for (const node of path) {
+    if (!(node instanceof Element)) continue;
+    const tag = node.tagName.toLowerCase();
+    if (tag === "html" || tag === "body" || tag === "script" || tag === "style") continue;
+    return node;
+  }
+  return null;
+}
+
 export function startRecording(options: RecorderOptions): RecordingHandle {
   const initial = options.initialRecording;
   const recording: Recording = initial
@@ -282,19 +371,29 @@ export function startRecording(options: RecorderOptions): RecordingHandle {
 
   const record = (event: Event): void => {
     if (stopped || paused) return;
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    if (target.closest(ignoreSelector)) return;
+    const path = eventPath(event);
+    if (path.length === 0) return;
+    if (
+      path.some(
+        (node) => node instanceof Element && Boolean(node.closest(ignoreSelector)),
+      )
+    ) {
+      return;
+    }
 
-    const element = target.closest("button, a, input, select, textarea");
+    const element = resolveRecordedElement(event);
     if (!(element instanceof HTMLElement)) return;
     if (element instanceof HTMLInputElement && element.type === "password") return;
+    if (event.type !== "click" && !isFormControl(element)) return;
+
     const resolvedTarget = targetFor(element);
     const name = targetName(resolvedTarget);
     const id = `step-${++stepNumber}`;
 
     if (event.type === "click") {
-      if (!(element instanceof HTMLButtonElement || element instanceof HTMLAnchorElement)) return;
+      // Form controls are captured via their change/input events instead of a
+      // redundant click step (e.g. checkbox toggles).
+      if (isFormControl(element)) return;
       recording.steps.push({
         id,
         action: "click",
@@ -348,16 +447,16 @@ export function startRecording(options: RecorderOptions): RecordingHandle {
     }
   };
 
-  document.addEventListener("click", record, true);
-  document.addEventListener("change", record, true);
-  document.addEventListener("input", record, true);
+  window.addEventListener("click", record, true);
+  window.addEventListener("change", record, true);
+  window.addEventListener("input", record, true);
 
   const stop = (): Recording => {
     if (stopped) return recording;
     stopped = true;
-    document.removeEventListener("click", record, true);
-    document.removeEventListener("change", record, true);
-    document.removeEventListener("input", record, true);
+    window.removeEventListener("click", record, true);
+    window.removeEventListener("change", record, true);
+    window.removeEventListener("input", record, true);
     return recording;
   };
 

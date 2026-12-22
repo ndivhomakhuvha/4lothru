@@ -546,10 +546,11 @@ const VIEWER_ROUTE_BLOCK = [
   "{",
   "  path: '4lothru',",
   "  pathMatch: 'full',",
+  "  children: [],",
   "}",
 ];
 
-const VIEWER_ROUTE_INLINE = "{ path: '4lothru', pathMatch: 'full' }";
+const VIEWER_ROUTE_INLINE = "{ path: '4lothru', pathMatch: 'full', children: [] }";
 
 function routeArrayInsertionIndex(source: string): number | null {
   const namedRoutes = /(?:export\s+)?const\s+(?:routes|appRoutes|ROUTES)\s*(?::\s*[^=]+)?=\s*\[/g;
@@ -567,15 +568,87 @@ export function hasViewerRoute(source: string): boolean {
   return /\bpath\s*:\s*["'`]\/?4lothru\/?["'`]/.test(source);
 }
 
+function findMatchingBrace(source: string, openIndex: number): number {
+  let depth = 0;
+  let index = openIndex;
+  while (index < source.length) {
+    const char = source[index];
+    if (char === '"' || char === "'" || char === "`") {
+      index = skipQuoted(source, index);
+      continue;
+    }
+    const commentEnd = char === "/" ? skipInlineComment(source, index) : null;
+    if (commentEnd !== null) {
+      index = commentEnd;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+/**
+ * Repairs the componentless route injected by older 4lothru versions, which
+ * Angular rejects with NG04014 unless a component/loadComponent/redirectTo/
+ * children/loadChildren property is present.
+ */
+function repairViewerRouteSource(
+  source: string,
+  eol: string,
+): { content: string; changed: boolean } {
+  const match = /\bpath\s*:\s*["'`]\/?4lothru\/?["'`]/.exec(source);
+  if (!match) return { content: source, changed: false };
+  const openIndex = source.lastIndexOf("{", match.index);
+  if (openIndex === -1) return { content: source, changed: false };
+  const closeIndex = findMatchingBrace(source, openIndex);
+  if (closeIndex === -1) return { content: source, changed: false };
+
+  const block = source.slice(openIndex, closeIndex + 1);
+  if (/\b(?:component|loadComponent|redirectTo|children|loadChildren)\s*:/.test(block)) {
+    return { content: source, changed: false };
+  }
+
+  const beforeClose = block.slice(0, -1);
+  let repairedBlock: string;
+  if (block.includes("\n") || block.includes("\r")) {
+    const indentMatch = /(?:^|\r?\n)([ \t]*)path\s*:/.exec(block);
+    const propertyIndent = indentMatch?.[1] ?? "  ";
+    const trailingMatch = /[ \t\r\n]*$/.exec(beforeClose);
+    const trailing = trailingMatch?.[0] ?? "";
+    const contentEnd = beforeClose.length - trailing.length;
+    const content = beforeClose.slice(0, contentEnd);
+    const trailingComma = content.trimEnd().endsWith(",");
+    const separator = trailingComma ? "" : ",";
+    const finalComma = trailingComma ? "," : "";
+    repairedBlock = `${content}${separator}${eol}${propertyIndent}children: []${finalComma}${trailing}}`;
+  } else {
+    const trailingMatch = /[ \t]*$/.exec(beforeClose);
+    const trailing = trailingMatch?.[0] ?? "";
+    const content = beforeClose.slice(0, beforeClose.length - trailing.length);
+    const separator = content.trimEnd().endsWith(",") ? " " : ", ";
+    repairedBlock = `${content}${separator}children: []${trailing}}`;
+  }
+
+  const content = `${source.slice(0, openIndex)}${repairedBlock}${source.slice(closeIndex + 1)}`;
+  return { content, changed: content !== source };
+}
+
 export function instrumentAngularRoutesSource(
   source: string,
   lineEnding?: string,
 ): { content: string; changed: boolean; matched: boolean } {
+  const eol = lineEnding ?? (source.includes("\r\n") ? "\r\n" : "\n");
   const bracketIndex = routeArrayInsertionIndex(source);
   if (bracketIndex === null) return { content: source, changed: false, matched: false };
-  if (hasViewerRoute(source)) return { content: source, changed: false, matched: true };
-
-  const eol = lineEnding ?? (source.includes("\r\n") ? "\r\n" : "\n");
+  if (hasViewerRoute(source)) {
+    const repaired = repairViewerRouteSource(source, eol);
+    return { content: repaired.content, changed: repaired.changed, matched: true };
+  }
   const after = source.slice(bracketIndex + 1);
   const nextContentIndex = after.search(/\S/);
   const nextChar = nextContentIndex === -1 ? undefined : after[nextContentIndex];
@@ -592,6 +665,7 @@ export function instrumentAngularRoutesSource(
       `${indent}{`,
       `${indent}  path: '4lothru',`,
       `${indent}  pathMatch: 'full',`,
+      `${indent}  children: [],`,
       `${indent}},`,
     ].join(eol);
     insertion = `${eol}${block}`;

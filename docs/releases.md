@@ -24,6 +24,28 @@ The package began at `0.1.0`, recorded as the initial-development baseline in
 its changelog. Do not manually edit later package versions or changelog entries;
 Changesets produces them during the release step.
 
+## Branch workflow
+
+- Start each pull request from an up-to-date `main` on a new branch. Do not
+  keep pushing to a branch after its pull request has merged.
+- Sync before pushing and before opening or updating a pull request:
+
+  ```bash
+  git fetch --prune origin
+  git rebase origin/main
+  ```
+
+- When a pull request is squash-merged, a reused branch that still contains the
+  merged commit will show duplicate changes and conflict with `main` (including
+  README and changeset edits). If that happens, create a fresh branch from
+  `origin/main` and cherry-pick only the new commits, or replay them with
+  `git rebase --onto origin/main <last-merged-commit>`.
+- Base README and documentation edits on the latest `main` and keep them scoped
+  to the pull request's behavior changes.
+- Do not force-push unless updating your own open pull request after rebasing;
+  use `--force-with-lease`. Merged head branches are deleted automatically, and
+  `git fetch --prune` removes their stale remote-tracking refs.
+
 ## Pull requests
 
 Every pull request that changes code, public types, package metadata, or runtime

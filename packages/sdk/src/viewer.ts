@@ -14,9 +14,30 @@ import {
 import { deleteEvidenceRun, listEvidenceRuns, saveEvidenceRun } from "./evidence-store.js";
 import { loadGuide } from "./guide-loader.js";
 import {
+  createReleaseInApi,
+  detectRepoApi,
+  guideRepoPath,
+  loadRepoFolderHandle,
+  pickRepoFolder,
+  removeGuideFromApi,
+  removeGuideYaml,
+  removeReleaseFolder,
+  removeReleaseFromApi,
+  renameReleaseInApi,
+  saveRepoFolderHandle,
+  supportsRepoFolderPicker,
+  writeGuideToApi,
+  writeGuideYaml,
+  type DirectoryHandleLike,
+} from "./viewer-files.js";
+import {
   addLocalRelease,
   getLocalGuide,
   guideDataUrl,
+  hideLocalGuide,
+  hideLocalRelease,
+  loadHiddenGuides,
+  loadHiddenReleases,
   loadLocalGuides,
   loadLocalReleases,
   loadSettings,
@@ -38,6 +59,8 @@ const STYLES = `
   inset: 0;
   z-index: 2147483647;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: #0f111a;
   color: #f4f5f7;
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -53,7 +76,8 @@ const STYLES = `
 .tg-viewer-root code { padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .tg-viewer-actions, .tg-viewer-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .tg-viewer-actions { justify-content: flex-end; }
-.tg-viewer-release { margin-top: 28px; }
+.tg-viewer-release { margin-top: 18px; }
+.tg-viewer-release-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 24px; background: #171a26; border: 1px solid #252a3b; border-radius: 12px; }
 .tg-viewer-release-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .tg-viewer-release-title { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 18px; }
 .tg-viewer-release-count { color: #9aa1b5; font-size: 12px; font-weight: 500; }
@@ -174,19 +198,6 @@ export function normalizeGuideBaseUrl(guideBaseUrl: string | undefined): string 
   const trimmed = guideBaseUrl?.trim();
   if (!trimmed) return "/guides";
   return trimmed.replace(/\/+$/, "") || "/guides";
-}
-
-function startHref(entry: GuideCatalogEntry): string {
-  try {
-    const url = new URL(entry.startUrl, window.location.href);
-    url.searchParams.set("trail", entry.id);
-    url.searchParams.set("release", entry.release);
-    const local = entry.local ? getLocalGuide(entry.release, entry.id) : null;
-    if (local) url.searchParams.set("guide", guideDataUrl(local));
-    return url.toString();
-  } catch {
-    return entry.startUrl;
-  }
 }
 
 function downloadFile(filename: string, content: string, type: string): void {
@@ -377,12 +388,149 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   let recordError = "";
   let recordConnectionHint = "";
   let editorState: EditorState | null = null;
+  let repoFolder: DirectoryHandleLike | null = null;
+  let repoApiBase: string | null = null;
+  let statusNotice = "";
+  const REPO_API_PREFERENCE_KEY = "4lothru:repo-api";
+
+  function repoApiPreferred(): boolean {
+    try {
+      return window.localStorage?.getItem(REPO_API_PREFERENCE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function setRepoApiPreference(enabled: boolean): void {
+    try {
+      if (enabled) window.localStorage?.setItem(REPO_API_PREFERENCE_KEY, "1");
+      else window.localStorage?.removeItem(REPO_API_PREFERENCE_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  function hasRepoDestination(): boolean {
+    return Boolean(repoFolder || repoApiBase);
+  }
+
+  function repoPathFor(guide: { release: string; id: string }): string {
+    return guideRepoPath(guide.release, guide.id);
+  }
+
+  async function writeGuideToDestination(guide: Guide): Promise<string> {
+    const yaml = stringifyGuideYaml(guide);
+    if (repoFolder) return writeGuideYaml(repoFolder, guide, yaml);
+    if (repoApiBase) return writeGuideToApi(repoApiBase, guide, yaml);
+    throw new Error("No repo folder is connected.");
+  }
+
+  async function connectRepoFolder(): Promise<void> {
+    try {
+      if (!supportsRepoFolderPicker()) {
+        const apiBase = repoApiBase ?? (await detectRepoApi());
+        if (!apiBase) {
+          statusNotice =
+            "This browser cannot write directly to repo folders. Start `npx 4lothru api` in a terminal, then click Connect repo folder again. Alternatively use Download YAML + `npx 4lothru import <file>`.";
+          render();
+          return;
+        }
+        repoApiBase = apiBase;
+        setRepoApiPreference(true);
+        const existing = loadLocalGuides();
+        let savedCount = 0;
+        const failures: string[] = [];
+        for (const guide of existing) {
+          try {
+            await writeGuideToApi(apiBase, guide, stringifyGuideYaml(guide));
+            savedCount += 1;
+          } catch (error) {
+            failures.push(`${guide.id}: ${error instanceof Error ? error.message : "write failed"}`);
+          }
+        }
+        if (savedCount > 0) {
+          statusNotice = `Local 4lothru API connected. Saved ${savedCount} existing guide(s) under guides/releases. New and edited guides are also saved there automatically.`;
+          recordNotice = `Saved ${savedCount} existing guide(s) to guides/releases.`;
+        } else if (failures.length > 0) {
+          statusNotice = `Local 4lothru API connected, but some guides could not be written: ${failures.join("; ")}`;
+        } else {
+          statusNotice =
+            "Local 4lothru API connected. New and edited guides are saved under guides/releases/<release>/<id>.yaml.";
+        }
+        render();
+        return;
+      }
+
+      const handle = await pickRepoFolder();
+      await saveRepoFolderHandle(handle);
+      repoFolder = handle;
+      repoApiBase = null;
+      setRepoApiPreference(false);
+      const existing = loadLocalGuides();
+      let savedCount = 0;
+      const failures: string[] = [];
+      for (const guide of existing) {
+        try {
+          await writeGuideYaml(handle, guide, stringifyGuideYaml(guide));
+          savedCount += 1;
+        } catch (error) {
+          failures.push(`${guide.id}: ${error instanceof Error ? error.message : "write failed"}`);
+        }
+      }
+      if (savedCount > 0) {
+        statusNotice = `Repo folder connected. Saved ${savedCount} existing guide(s) under guides/releases. New and edited guides are also saved there automatically.`;
+        recordNotice = `Saved ${savedCount} existing guide(s) to guides/releases.`;
+      } else if (failures.length > 0) {
+        statusNotice = `Repo folder connected, but some guides could not be written: ${failures.join("; ")}`;
+      } else {
+        statusNotice =
+          "Repo folder connected. New and edited guides are saved under guides/releases/<release>/<id>.yaml.";
+      }
+      render();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      statusNotice =
+        error instanceof Error
+          ? error.message
+          : "Could not connect a repo folder. Use Download YAML and run `npx 4lothru import <file>`.";
+      render();
+    }
+  }
+
+  function persistGuide(guide: Guide): Promise<string | null> {
+    saveLocalGuide(guide);
+    if (!hasRepoDestination()) {
+      statusNotice = `Saved "${guide.title}" to the browser library. Connect a repo folder to write ${repoPathFor(guide)}.`;
+      return Promise.resolve(null);
+    }
+    return writeGuideToDestination(guide)
+      .then((writtenPath) => {
+        statusNotice = `Saved "${guide.title}" to ${writtenPath} and the browser library.`;
+        return writtenPath;
+      })
+      .catch((error: unknown) => {
+        statusNotice = `Saved "${guide.title}" to the browser library, but could not write ${repoPathFor(
+          guide,
+        )}: ${error instanceof Error ? error.message : "file write failed"}.`;
+        return null;
+      });
+  }
+
+  function statusNoticeNode(): HTMLElement | null {
+    return statusNotice ? el("div", "tg-notice", statusNotice) : null;
+  }
 
   function allEntries(): GuideCatalogEntry[] {
+    const hiddenReleases = new Set(loadHiddenReleases());
+    const hiddenGuides = new Set(loadHiddenGuides());
     const merged = new Map<string, GuideCatalogEntry>();
-    for (const entry of remoteEntries) merged.set(`${entry.release}::${entry.id}`, entry);
+    for (const entry of remoteEntries) {
+      if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
+      merged.set(`${entry.release}::${entry.id}`, entry);
+    }
     for (const guide of loadLocalGuides()) {
       const entry = localGuideCatalogEntry(guide);
+      if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
       merged.set(`${entry.release}::${entry.id}`, entry);
     }
     return [...merged.values()]
@@ -394,9 +542,12 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
   }
 
   function allReleaseNames(): string[] {
+    const hiddenReleases = new Set(loadHiddenReleases());
     const names = new Set<string>();
     for (const entry of allEntries()) names.add(entry.release);
-    for (const release of loadLocalReleases()) names.add(release);
+    for (const release of loadLocalReleases()) {
+      if (!hiddenReleases.has(release)) names.add(release);
+    }
     return [...names].sort((a, b) => b.localeCompare(a));
   }
 
@@ -468,12 +619,18 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         .join("\n")}`;
       return;
     }
-    saveLocalGuide(parsed.data);
+    const guide = parsed.data;
     if (activeRecording) {
-      activeRecording.saved = parsed.data;
+      activeRecording.saved = guide;
       activeRecording.state = "stopped";
     }
-    recordNotice = `Saved "${parsed.data.title}" to your browser library.`;
+    recordNotice = `Saved "${guide.title}" to your browser library.`;
+    void persistGuide(guide).then((writtenPath) => {
+      recordNotice = writtenPath
+        ? `Saved "${guide.title}" to ${writtenPath} and your browser library.`
+        : `Saved "${guide.title}" to your browser library. Connect a repo folder to save YAML files under guides/releases.`;
+      if (view.name === "record") render();
+    });
   }
 
   function startRecordingInPopup(): void {
@@ -589,6 +746,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     hintNode.append(document.createTextNode(hint));
     if (includeCatalogCode) hintNode.append(el("code", undefined, catalogUrl));
     titleWrap.append(hintNode);
+    const notice = statusNoticeNode();
+    if (notice) titleWrap.appendChild(notice);
     header.append(titleWrap);
     return header;
   }
@@ -606,6 +765,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       }),
       button("Import YAML", "tg-btn tg-btn-secondary", () => openEditor()),
       button("Evidence", "tg-btn tg-btn-secondary", () => setView({ name: "evidence" })),
+      button(
+        hasRepoDestination() ? "Change repo folder" : "Connect repo folder",
+        "tg-btn tg-btn-secondary",
+        () => {
+          void connectRepoFolder();
+        },
+      ),
     );
     const label = el("label", "tg-settings-toggle");
     const input = el("input");
@@ -643,6 +809,24 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       try {
         const release = normalizeReleaseName(input.value);
         addLocalRelease(release);
+        if (repoFolder) {
+          void repoFolder
+            .getDirectoryHandle(release, { create: true })
+            .then(() => {
+              statusNotice = `Release "${release}" ready in guides/releases/${release}.`;
+            })
+            .catch(() => undefined);
+        } else if (repoApiBase) {
+          void createReleaseInApi(repoApiBase, release)
+            .then(() => {
+              statusNotice = `Release "${release}" ready in guides/releases/${release}.`;
+            })
+            .catch((error: unknown) => {
+              statusNotice = `Release "${release}" added in the viewer, but could not create the folder: ${
+                error instanceof Error ? error.message : "API request failed"
+              }`;
+            });
+        }
         createReleaseOpen = false;
         createReleaseError = "";
         setView({ name: "release", release });
@@ -654,18 +838,83 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     return form;
   }
 
+  function makeRenameReleaseForm(release: string, afterRename: (next: string) => void): HTMLFormElement {
+    const form = el("form", "tg-viewer-inline-actions");
+    const input = el("input", "tg-input");
+    input.type = "text";
+    input.value = release;
+    input.setAttribute("aria-label", "Release name");
+    const save = el("button", "tg-btn tg-btn-primary", "Save");
+    save.type = "submit";
+    form.append(
+      input,
+      save,
+      button("Cancel", "tg-btn tg-btn-secondary", () => {
+        renamingRelease = null;
+        renameError = "";
+        render();
+      }),
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      try {
+        const next = normalizeReleaseName(input.value);
+        if (next !== release) {
+          renameLocalRelease(release, next);
+          statusNotice = `Renamed release "${release}" to "${next}".`;
+          if (repoApiBase) {
+            void renameReleaseInApi(repoApiBase, release, next).catch((error: unknown) => {
+              statusNotice = `Renamed in the viewer, but could not rename the folder: ${
+                error instanceof Error ? error.message : "API request failed"
+              }`;
+            });
+          } else {
+            void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ release: next }),
+            }).catch(() => undefined);
+          }
+        }
+        renamingRelease = null;
+        renameError = "";
+        afterRename(next);
+      } catch (error) {
+        renameError = error instanceof Error ? error.message : "Could not rename release.";
+        render();
+      }
+    });
+    return form;
+  }
+
+  function deleteReleaseAction(release: string, afterDelete: () => void): void {
+    if (typeof window.confirm === "function" && !window.confirm(`Delete release "${release}" and its local guides?`)) {
+      return;
+    }
+    removeLocalRelease(release);
+    hideLocalRelease(release);
+    remoteEntries = remoteEntries.filter((entry) => entry.release !== release);
+    if (repoFolder) void removeReleaseFolder(repoFolder, release);
+    if (repoApiBase) void removeReleaseFromApi(repoApiBase, release);
+    void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
+      () => undefined,
+    );
+    statusNotice = `Deleted release "${release}" from the viewer.`;
+    afterDelete();
+  }
+
   function renderHome(): void {
     const token = ++renderToken;
     const header = renderHeader(
-      "Guides",
-      "Showing guides deployed for this environment. Catalog: ",
+      "Releases",
+      "Select a release to open its guides for this environment. Catalog: ",
     );
     header.appendChild(renderTopActions());
     const nodes: Node[] = [header];
     if (createReleaseOpen) nodes.push(renderCreateReleaseForm());
 
     if (catalogStatus === "loading") {
-      nodes.push(el("p", "tg-viewer-hint", "Loading guides…"));
+      nodes.push(el("p", "tg-viewer-hint", "Loading releases…"));
     } else if (catalogStatus === "error") {
       const content = el("div", "tg-viewer-error");
       content.append(el("h2", undefined, "Unable to load guides"));
@@ -699,11 +948,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         grouped.set(entry.release, current);
       }
       if (grouped.size === 0) {
-        nodes.push(el("p", "tg-viewer-hint", "No guides are available for this environment yet."));
+        nodes.push(el("p", "tg-viewer-hint", "No releases are available for this environment yet."));
       }
       for (const [release, releaseGuides] of grouped) {
         const section = el("section", "tg-viewer-release");
-        const head = el("div", "tg-viewer-release-head");
+        const card = el("div", "tg-viewer-release-card");
         const heading = el("h2", "tg-viewer-release-title");
         heading.append(
           document.createTextNode(release),
@@ -713,46 +962,34 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
             `${releaseGuides.length} ${releaseGuides.length === 1 ? "guide" : "guides"}`,
           ),
         );
-        const open = button("Open release →", "tg-btn tg-btn-secondary", () =>
-          setView({ name: "release", release }),
-        );
-        open.dataset.release = release;
-        head.append(heading, open);
-        section.appendChild(head);
-
-        if (releaseGuides.length === 0) {
-          section.appendChild(el("p", "tg-viewer-hint", "No guides are available in this release."));
+        const controls = el("div", "tg-viewer-inline-actions");
+        if (renamingRelease === release) {
+          controls.appendChild(
+            makeRenameReleaseForm(release, () => {
+              render();
+            }),
+          );
         } else {
-          const list = el("div", "tg-viewer-list");
-          for (const guide of releaseGuides
-            .slice()
-            .sort((a, b) => `${a.title} ${a.id}`.localeCompare(`${b.title} ${b.id}`))) {
-            const link = el("a", "tg-viewer-guide");
-            link.href = startHref(guide);
-            link.dataset.guideId = guide.id;
-            link.dataset.release = guide.release;
-            const summary = el("div", "tg-viewer-guide-summary");
-            summary.append(el("h3", "tg-viewer-guide-title", guide.title));
-            const meta = el("p", "tg-viewer-guide-meta");
-            meta.append(
-              el(
-                "span",
-                undefined,
-                `${guide.id} · ${guide.application} · ${guide.stepCount} ${
-                  guide.stepCount === 1 ? "step" : "steps"
-                }`,
-              ),
-            );
-            if (guide.local) meta.appendChild(el("span", "tg-viewer-badge", "imported"));
-            if (guide.status !== "active") {
-              meta.appendChild(el("span", `tg-viewer-badge tg-viewer-badge-${guide.status}`, guide.status));
-            }
-            summary.appendChild(meta);
-            link.append(summary, el("span", "tg-viewer-guide-action", "Start guide →"));
-            list.appendChild(link);
-          }
-          section.appendChild(list);
+          const open = button("Open release →", "tg-btn tg-btn-secondary", () =>
+            setView({ name: "release", release }),
+          );
+          open.dataset.release = release;
+          open.classList.add("tg-viewer-release-link");
+          controls.append(
+            open,
+            button("Rename release", "tg-btn tg-btn-secondary", () => {
+              renamingRelease = release;
+              renameError = "";
+              render();
+            }),
+            button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () =>
+              deleteReleaseAction(release, () => render()),
+            ),
+          );
         }
+        card.append(heading, controls);
+        if (renameError && renamingRelease === release) card.appendChild(el("p", "tg-form-error", renameError));
+        section.appendChild(card);
         nodes.push(section);
       }
     }
@@ -778,43 +1015,11 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     const admin = el("div", "tg-viewer-inline-actions");
     admin.style.marginBottom = "18px";
     if (renamingRelease === release) {
-      const form = el("form", "tg-viewer-inline-actions");
-      const input = el("input", "tg-input");
-      input.type = "text";
-      input.value = release;
-      input.setAttribute("aria-label", "Release name");
-      const save = el("button", "tg-btn tg-btn-primary", "Save");
-      save.type = "submit";
-      form.append(
-        input,
-        save,
-        button("Cancel", "tg-btn tg-btn-secondary", () => {
-          renamingRelease = null;
-          renameError = "";
-          render();
+      admin.appendChild(
+        makeRenameReleaseForm(release, (next) => {
+          setView({ name: "release", release: next });
         }),
       );
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        try {
-          const next = normalizeReleaseName(input.value);
-          if (next !== release) {
-            renameLocalRelease(release, next);
-            void fetch(`/guides/releases/${encodeURIComponent(release)}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ release: next }),
-            }).catch(() => undefined);
-          }
-          renamingRelease = null;
-          renameError = "";
-          setView({ name: "release", release: next });
-        } catch (error) {
-          renameError = error instanceof Error ? error.message : "Could not rename release.";
-          render();
-        }
-      });
-      admin.appendChild(form);
     } else {
       admin.append(
         button("Rename release", "tg-btn tg-btn-secondary", () => {
@@ -822,16 +1027,9 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           renameError = "";
           render();
         }),
-        button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () => {
-          if (typeof window.confirm === "function" && !window.confirm(`Delete release "${release}" and its local guides?`)) {
-            return;
-          }
-          removeLocalRelease(release);
-          void fetch(`/guides/releases/${encodeURIComponent(release)}`, { method: "DELETE" }).catch(
-            () => undefined,
-          );
-          setView({ name: "home" });
-        }),
+        button("Delete release", "tg-btn tg-btn-secondary tg-btn-danger", () =>
+          deleteReleaseAction(release, () => setView({ name: "home" })),
+        ),
         button("● Record a guide", "tg-btn tg-btn-secondary", () => {
           if (!recordForm) recordForm = defaultRecordForm();
           recordForm.release = release;
@@ -912,6 +1110,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       }
 
       const header = el("div");
+      const notice = statusNoticeNode();
+      if (notice) header.appendChild(notice);
       const titleRow = el("div", "tg-viewer-inline-actions");
       titleRow.append(
         el("h1", "tg-viewer-title", guide.title),
@@ -979,11 +1179,18 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           if (typeof window.confirm === "function" && !window.confirm(`Delete guide "${guide.title}"?`)) return;
           if (getLocalGuide(release, guideId)) removeLocalGuide(release, guideId);
           else {
+            hideLocalGuide(release, guideId);
+            remoteEntries = remoteEntries.filter(
+              (entry) => !(entry.release === release && entry.id === guideId),
+            );
             void fetch(
               `/guides/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`,
               { method: "DELETE" },
             ).catch(() => undefined);
           }
+          if (repoFolder) void removeGuideYaml(repoFolder, release, guideId);
+          if (repoApiBase) void removeGuideFromApi(repoApiBase, release, guideId);
+          statusNotice = `Deleted guide "${guideId}" from the viewer.`;
           setView({ name: "release", release });
         }),
       );
@@ -1089,6 +1296,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const recordStatus = statusNoticeNode();
+    if (recordStatus) nodes.push(recordStatus);
 
     const form = el("div", "tg-viewer-card tg-viewer-form-grid");
     const addField = (
@@ -1173,6 +1382,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       );
     }
     actions.append(button("Import YAML instead", "tg-btn tg-btn-secondary", () => openEditor()));
+    if (!hasRepoDestination()) {
+      actions.appendChild(
+        button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
+          void connectRepoFolder();
+        }),
+      );
+    }
     nodes.push(actions);
 
     if (recordError) nodes.push(el("p", "tg-form-error", recordError));
@@ -1266,6 +1482,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const editorStatus = statusNoticeNode();
+    if (editorStatus) nodes.push(editorStatus);
 
     const actions = el("div", "tg-viewer-inline-actions");
     actions.style.marginBottom = "12px";
@@ -1319,8 +1537,12 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
         render();
         return;
       }
-      saveLocalGuide(guide);
-      setView({ name: "guide", release: guide.release, guideId: guide.id });
+      void persistGuide(guide).then((writtenPath) => {
+        if (writtenPath) {
+          statusNotice = `Saved "${guide.title}" to ${writtenPath} and the browser library.`;
+        }
+        setView({ name: "guide", release: guide.release, guideId: guide.id });
+      });
     });
     save.disabled = state.loading;
     const download = button("Download YAML", "tg-btn tg-btn-secondary", () => {
@@ -1334,6 +1556,13 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
       render();
     });
     footer.append(save, download);
+    if (!hasRepoDestination()) {
+      footer.appendChild(
+        button("Connect repo folder", "tg-btn tg-btn-secondary", () => {
+          void connectRepoFolder();
+        }),
+      );
+    }
     if (state.release && state.guideId) {
       footer.appendChild(
         button("Delete guide", "tg-btn tg-btn-secondary tg-btn-danger", () => {
@@ -1341,11 +1570,18 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
           if (getLocalGuide(state.release!, state.guideId!)) {
             removeLocalGuide(state.release!, state.guideId!);
           } else {
+            hideLocalGuide(state.release!, state.guideId!);
+            remoteEntries = remoteEntries.filter(
+              (entry) => !(entry.release === state.release && entry.id === state.guideId),
+            );
             void fetch(
               `/guides/releases/${encodeURIComponent(state.release!)}/${encodeURIComponent(state.guideId!)}.json`,
               { method: "DELETE" },
             ).catch(() => undefined);
           }
+          if (repoFolder) void removeGuideYaml(repoFolder, state.release!, state.guideId!);
+          if (repoApiBase) void removeGuideFromApi(repoApiBase, state.release!, state.guideId!);
+          statusNotice = `Deleted guide "${state.guideId}" from the viewer.`;
           setView({ name: "release", release: state.release! });
         }),
       );
@@ -1382,6 +1618,8 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     );
     header.appendChild(titleWrap);
     nodes.push(header);
+    const evidenceStatus = statusNoticeNode();
+    if (evidenceStatus) nodes.push(evidenceStatus);
     const container = el("div", "tg-evidence-list");
     container.appendChild(el("p", "tg-viewer-hint", "Loading evidence…"));
     nodes.push(container);
@@ -1497,7 +1735,17 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     if (view.name === "home") render();
   }
 
-  const ready = loadCatalog().then(() => {
+  const ready = Promise.all([
+    loadCatalog(),
+    loadRepoFolderHandle().then((handle) => {
+      if (handle) repoFolder = handle;
+    }),
+    repoApiPreferred()
+      ? detectRepoApi().then((apiBase) => {
+          if (apiBase) repoApiBase = apiBase;
+        })
+      : Promise.resolve(),
+  ]).then(() => {
     if (!destroyed) render();
   });
 
