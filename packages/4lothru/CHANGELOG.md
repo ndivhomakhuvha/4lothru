@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.13.0
+
+### Minor Changes
+
+- 7dfac8a: Support a configured `shortLinkApiBaseUrl` in `4lothru.config.json` so deployed apps can create and resolve short evidence links through a remote service.
+
 ## 0.12.2
 
 ### Patch Changes
