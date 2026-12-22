@@ -1,8 +1,18 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "rootDir": "../"
+    "rootDir": "../..",
+    "jsx": "react-jsx"
   },
-  "include": ["../sdk/src/**/*.ts", "../guide-schema/src/**/*.ts"],
-  "exclude": ["**/*.test.ts"]
+  "include": [
+    "../sdk/src/**/*.ts",
+    "../sdk/src/**/*.tsx",
+    "../guide-schema/src/**/*.ts",
+    "../../apps/viewer/src/**/*.ts",
+    "../../apps/viewer/src/**/*.tsx"
+  ],
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ]
 }

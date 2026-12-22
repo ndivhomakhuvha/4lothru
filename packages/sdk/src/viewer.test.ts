@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isViewerRoute, mountViewer, normalizeGuideBaseUrl } from "./viewer.js";
 import { resetRepoFolderMemory, type DirectoryHandleLike } from "./viewer-files.js";
 import { resetViewerLibraryMemory } from "./viewer-library.js";
+import { resetRepoConnectionState } from "../../../apps/viewer/src/repo.js";
+import { resetViewerRuntime } from "../../../apps/viewer/src/runtime.js";
 
 const catalog = [
   {
@@ -38,12 +40,48 @@ function mockCatalogResponse(body: unknown = catalog, ok = true, status = 200) {
   return fetchMock;
 }
 
+function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const prototype =
+    element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+  setter?.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function clickElement(element: Element | null | undefined): void {
+  expect(element).toBeTruthy();
+  element!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+}
+
+function findButton(text: string, root: ParentNode = document): HTMLButtonElement {
+  const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(
+    (item) => item.textContent?.trim() === text,
+  );
+  expect(button, `button "${text}"`).toBeTruthy();
+  return button!;
+}
+
+function findLink(text: string, root: ParentNode = document): HTMLAnchorElement {
+  const link = [...root.querySelectorAll<HTMLAnchorElement>("a")].find(
+    (item) => item.textContent?.trim() === text,
+  );
+  expect(link, `link "${text}"`).toBeTruthy();
+  return link!;
+}
+
+async function waitFor(assertion: () => void | Promise<void>): Promise<void> {
+  await vi.waitFor(assertion, { timeout: 2000, interval: 5 });
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
   document.body.style.overflow = "";
+  document.head.querySelectorAll("#trail-viewer-embedded-styles").forEach((node) => node.remove());
   window.localStorage?.clear();
   resetViewerLibraryMemory();
   resetRepoFolderMemory();
+  resetRepoConnectionState();
+  resetViewerRuntime();
   delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -72,30 +110,39 @@ describe("normalizeGuideBaseUrl", () => {
 });
 
 describe("mountViewer", () => {
-  it("fetches the environment catalog and lists releases before their guides", async () => {
+  it("mounts the same viewer app as the standalone viewer and lists releases before guides", async () => {
     const fetchMock = mockCatalogResponse();
 
     const handle = mountViewer({});
     await handle.ready;
 
     expect(fetchMock).toHaveBeenCalledWith("/guides/index.json", { credentials: "same-origin" });
-    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("Releases");
-    expect(document.body.textContent).toContain("Select a release to open its guides");
-    expect(document.querySelectorAll(".tg-viewer-guide")).toHaveLength(0);
+    expect(document.querySelector(".catalog-page h1")?.textContent).toBe("Releases");
+    expect(document.body.textContent).toContain(
+      "Select a release to open a guide inside the app and capture feature evidence automatically.",
+    );
+    expect(document.querySelector(".tg-viewer-embedded-styles")).toBeNull();
+    expect(document.head.querySelector("#trail-viewer-embedded-styles")).not.toBeNull();
+    expect(document.querySelectorAll(".guide-list-item")).toHaveLength(2);
 
-    const releases = [...document.querySelectorAll<HTMLButtonElement>(".tg-viewer-release-link")];
-    expect(releases.map((button) => button.dataset.release)).toEqual(["2026.08.26", "2026.06.12"]);
-    expect(releases[0]?.closest(".tg-viewer-release-card")?.textContent).toContain("1 guide");
+    const releases = [...document.querySelectorAll<HTMLAnchorElement>(".guide-list-item")];
+    expect(releases.map((link) => link.getAttribute("href"))).toEqual([
+      "/releases/2026.08.26",
+      "/releases/2026.06.12",
+    ]);
+    expect(releases[0]?.textContent).toContain("1 guides");
 
-    releases[0]!.click();
-    const payment = document.querySelector<HTMLAnchorElement>(
-      '.tg-viewer-guide[data-guide-id="PAY-1245"]',
-    )!;
+    clickElement(document.querySelector('a[href="/releases/2026.08.26"]'));
+    await waitFor(() => {
+      expect(document.querySelector('a[href="/g/2026.08.26/PAY-1245"]')).not.toBeNull();
+    });
+    const payment = document.querySelector<HTMLAnchorElement>('a[href="/g/2026.08.26/PAY-1245"]')!;
     expect(payment.textContent).toContain("Create a Payment");
     expect(payment.textContent).toContain("3 steps");
 
     handle.destroy();
     expect(document.getElementById("trail-viewer-root")).toBeNull();
+    expect(document.head.querySelector("#trail-viewer-embedded-styles")).toBeNull();
   });
 
   it("uses a custom guide base URL", async () => {
@@ -105,23 +152,26 @@ describe("mountViewer", () => {
     await handle.ready;
 
     expect(fetchMock).toHaveBeenCalledWith("/assets/guides/index.json", { credentials: "same-origin" });
-    expect(document.body.textContent).toContain("No releases are available");
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("No guides are available");
+    });
     handle.destroy();
   });
 
-  it("shows an error with a retry action when the catalog cannot be loaded", async () => {
+  it("shows an error when the catalog cannot be loaded", async () => {
     mockCatalogResponse({ error: "missing" }, false, 404);
 
     const handle = mountViewer({});
     await handle.ready;
 
-    expect(document.body.textContent).toContain("Unable to load guides");
-    expect(document.body.textContent).toContain("/guides/index.json");
-    expect(document.querySelector<HTMLButtonElement>(".tg-viewer-retry")?.textContent).toBe("Retry");
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("Unable to load guides");
+      expect(document.body.textContent).toContain("/guides/index.json");
+    });
     handle.destroy();
   });
 
-  it("shows the latest viewer actions and creates a release", async () => {
+  it("shows the standalone viewer actions and creates a release", async () => {
     mockCatalogResponse();
 
     const handle = mountViewer({});
@@ -131,18 +181,21 @@ describe("mountViewer", () => {
     expect(document.body.textContent).toContain("Record a guide");
     expect(document.body.textContent).toContain("Import YAML");
     expect(document.body.textContent).toContain("Evidence");
+    expect(document.body.textContent).toContain("Connect repo folder");
     expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
 
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Create release")!
-      .click();
+    clickElement(findButton("Create release"));
+    await waitFor(() => {
+      expect(document.querySelector('input[aria-label="Release name"]')).not.toBeNull();
+    });
     const releaseInput = document.querySelector<HTMLInputElement>('input[aria-label="Release name"]')!;
-    releaseInput.value = "2099.06.06";
-    const form = releaseInput.closest("form")!;
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    setNativeValue(releaseInput, "2099.06.06");
+    clickElement(findButton("Create", releaseInput.closest("form")!));
 
-    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("2099.06.06");
-    expect(document.body.textContent).toContain("No guides are available in this release.");
+    await waitFor(() => {
+      expect(document.querySelector(".catalog-page h1")?.textContent).toBe("2099.06.06");
+      expect(document.body.textContent).toContain("No guides are available in this release.");
+    });
     expect(window.localStorage?.getItem("4lothru:releases") ?? "2099.06.06").toContain("2099.06.06");
     handle.destroy();
   });
@@ -154,82 +207,79 @@ describe("mountViewer", () => {
     const handle = mountViewer({});
     await handle.ready;
 
-    const card = [...document.querySelectorAll<HTMLElement>(".tg-viewer-release-card")].find((item) =>
+    const row = [...document.querySelectorAll<HTMLElement>(".guide-list-row")].find((item) =>
       item.textContent?.includes("2026.08.26"),
     )!;
-    [...card.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Delete release")!
-      .click();
-    await flushAsync();
-
-    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.08.26"]')).toBeNull();
-    expect(document.body.textContent).toContain("Deleted release");
+    clickElement(findButton("Delete release", row));
+    await waitFor(() => {
+      expect(document.querySelector('a[href="/releases/2026.08.26"]')).toBeNull();
+      expect(document.body.textContent).toContain("Deleted release");
+    });
     handle.destroy();
 
     const reloaded = mountViewer({});
     await reloaded.ready;
-    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.08.26"]')).toBeNull();
-    expect(document.querySelector('.tg-viewer-release-link[data-release="2026.06.12"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/releases/2026.08.26"]')).toBeNull();
+    expect(document.querySelector('a[href="/releases/2026.06.12"]')).not.toBeNull();
     reloaded.destroy();
   });
 
   it("imports a YAML guide into the browser library and opens its detail page", async () => {
-    mockCatalogResponse([]);
-
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }));
     const handle = mountViewer({});
     await handle.ready;
 
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Import YAML")!
-      .click();
+    clickElement(findLink("Import YAML"));
+    await waitFor(() => {
+      expect(document.querySelector('textarea[aria-label="Guide YAML or JSON"]')).not.toBeNull();
+    });
     const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Guide YAML or JSON"]')!;
-    textarea.value = [
-      "id: LOCAL-1",
-      "title: Local guide",
-      "application: my-app",
-      "release: 2099.01.01",
-      "start:",
-      "  url: http://localhost:3000/start",
-      "steps:",
-      "  - id: verify",
-      "    action: verify",
-      "    target:",
-      "      text: Ready",
-      "    instruction: Verify ready.",
-      "",
-    ].join("\n");
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Save to browser library")!
-      .click();
-    await flushAsync();
-
-    expect(document.querySelector(".tg-viewer-title")?.textContent).toBe("Local guide");
-    expect(document.body.textContent).toContain("1 test steps");
+    setNativeValue(
+      textarea,
+      [
+        "id: LOCAL-1",
+        "title: Local guide",
+        "application: my-app",
+        "release: 2099.01.01",
+        "start:",
+        "  url: http://localhost:3000/start",
+        "steps:",
+        "  - id: verify",
+        "    action: verify",
+        "    target:",
+        "      text: Ready",
+        "    instruction: Verify ready.",
+        "",
+      ].join("\n"),
+    );
+    clickElement(findButton("Save to browser library"));
+    await waitFor(() => {
+      expect(document.querySelector(".guide-card h1")?.textContent).toBe("Local guide");
+      expect(document.body.textContent).toContain("1 test steps");
+    });
     expect(window.localStorage?.getItem("4lothru:library") ?? "LOCAL-1").toContain("LOCAL-1");
     handle.destroy();
   });
 
   it("renders the recording form and saves a recording message", async () => {
-    mockCatalogResponse([]);
-    const popup = { postMessage: vi.fn() } as unknown as Window;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }));
+    const popup = { postMessage: vi.fn(), closed: false } as unknown as Window;
     vi.spyOn(window, "open").mockReturnValue(popup);
 
     const handle = mountViewer({});
     await handle.ready;
 
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "● Record a guide")!
-      .click();
-    expect(document.body.textContent).toContain("Record a guide in your application");
+    clickElement(findLink("● Record a guide"));
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("Record a guide in your application");
+    });
 
     const urlInput = document.querySelector<HTMLInputElement>('input[type="url"]')!;
-    urlInput.value = "http://localhost:3000/feature";
-    urlInput.dispatchEvent(new Event("input", { bubbles: true }));
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Open application & record")!
-      .click();
-    expect(window.open).toHaveBeenCalled();
+    setNativeValue(urlInput, "http://localhost:3000/feature");
+    clickElement(findButton("Open application & record"));
+    await waitFor(() => {
+      expect(window.open).toHaveBeenCalled();
+    });
 
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -256,13 +306,16 @@ describe("mountViewer", () => {
       }),
     );
 
-    expect(window.localStorage?.getItem("4lothru:library") ?? "REC-1").toContain("REC-1");
-    expect(document.body.textContent).toContain('Saved "Recorded flow" to your browser library.');
+    await waitFor(() => {
+      expect(window.localStorage?.getItem("4lothru:library") ?? "REC-1").toContain("REC-1");
+      expect(document.body.textContent).toContain('Saved "Recorded flow"');
+      expect(document.body.textContent).toContain("to your browser library");
+    });
     handle.destroy();
   });
 
   it("writes a saved guide to guides/releases when a repo folder is connected", async () => {
-    mockCatalogResponse([]);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }));
     const files = new Map<string, string>();
     const makeDirectory = (name: string, prefix: string): DirectoryHandleLike => ({
       name,
@@ -313,39 +366,39 @@ describe("mountViewer", () => {
     const handle = mountViewer({});
     await handle.ready;
 
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Connect repo folder")!
-      .click();
-    await flushAsync();
-    expect(showDirectoryPicker).toHaveBeenCalled();
+    clickElement(findButton("Connect repo folder"));
+    await waitFor(() => {
+      expect(showDirectoryPicker).toHaveBeenCalled();
+    });
 
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Import YAML")!
-      .click();
+    clickElement(findLink("Import YAML"));
+    await waitFor(() => {
+      expect(document.querySelector('textarea[aria-label="Guide YAML or JSON"]')).not.toBeNull();
+    });
     const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Guide YAML or JSON"]')!;
-    textarea.value = [
-      "id: REPO-1",
-      "title: Repo guide",
-      "application: browz",
-      "release: 2099.04.04",
-      "start:",
-      "  url: http://localhost:4200/farm",
-      "steps:",
-      "  - id: verify",
-      "    action: verify",
-      "    target:",
-      "      text: Ready",
-      "    instruction: Verify ready.",
-      "",
-    ].join("\n");
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Save to browser library")!
-      .click();
-    await flushAsync();
-
-    expect(files.get("releases/2099.04.04/REPO-1.yaml")).toContain("id: REPO-1");
-    expect(document.body.textContent).toContain("guides/releases/2099.04.04/REPO-1.yaml");
+    setNativeValue(
+      textarea,
+      [
+        "id: REPO-1",
+        "title: Repo guide",
+        "application: browz",
+        "release: 2099.04.04",
+        "start:",
+        "  url: http://localhost:4200/farm",
+        "steps:",
+        "  - id: verify",
+        "    action: verify",
+        "    target:",
+        "      text: Ready",
+        "    instruction: Verify ready.",
+        "",
+      ].join("\n"),
+    );
+    clickElement(findButton("Save to browser library"));
+    await waitFor(() => {
+      expect(files.get("releases/2099.04.04/REPO-1.yaml")).toContain("id: REPO-1");
+      expect(document.body.textContent).toContain("guides/releases/2099.04.04/REPO-1.yaml");
+    });
     handle.destroy();
   });
 });

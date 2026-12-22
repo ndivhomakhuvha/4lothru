@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { GuideSchema, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
-import { saveLocalGuide } from "../library";
+import { persistGuide } from "../repo";
 import { downloadFile } from "../evidence-report";
 
 interface RecordedTarget {
@@ -86,11 +86,12 @@ export default function RecordPage() {
       return;
     }
     savedSignatureRef.current = signature;
-    saveLocalGuide(parsed.data);
     setSaved(parsed.data);
     setRecording(false);
     setPopup(null);
-    setNotice(`Saved "${parsed.data.title}" to your browser library.`);
+    void persistGuide(parsed.data).then((result) => {
+      setNotice(result.notice);
+    });
   }, []);
 
   useEffect(() => {
