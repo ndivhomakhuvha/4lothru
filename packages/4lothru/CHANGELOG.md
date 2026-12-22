@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.12.1
+
+### Patch Changes
+
+- c13fa07: Stop adding a redundant static `Trail` import during install when an entry file already initializes Trail lazily through a dynamic `import("4lothru")`.
+
 ## 0.12.0
 
 ### Minor Changes
