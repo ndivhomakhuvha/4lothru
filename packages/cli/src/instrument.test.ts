@@ -86,6 +86,43 @@ describe("instrumentSource", () => {
     expect(manual.changed).toBe(false);
   });
 
+  it("does not add a static import when Trail is lazily initialized with a dynamic import", () => {
+    const source = [
+      'import { bootstrapApplication } from "@angular/platform-browser";',
+      'import { AppComponent } from "./app/app.component";',
+      "",
+      "if (shouldInitTrail()) {",
+      "  void import('4lothru')",
+      "    .then(({Trail}) => Trail.init())",
+      "    .finally(() => bootstrapApplication(AppComponent));",
+      "} else {",
+      "  bootstrapApplication(AppComponent);",
+      "}",
+      "",
+    ].join("\n");
+
+    const result = instrumentSource(source);
+
+    expect(result.changed).toBe(false);
+    expect(result.content).toBe(source);
+  });
+
+  it("ignores type-only imports when deciding whether a runtime Trail import exists", () => {
+    const source = [
+      'import type { Trail as TrailSdk } from "4lothru";',
+      'import { bootstrapApplication } from "@angular/platform-browser";',
+      "",
+      "bootstrapApplication(AppComponent);",
+      "",
+    ].join("\n");
+
+    const result = instrumentSource(source);
+
+    expect(result.changed).toBe(true);
+    expect(result.content).toContain('import { Trail } from "4lothru";');
+    expect(result.content).toContain("void Trail.init();");
+  });
+
   it("handles multiline imports and files without imports", () => {
     const multiline = [
       "import {",

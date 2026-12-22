@@ -518,6 +518,21 @@ function insertLines(source: string, index: number, lines: string[], eol: string
   return `${before}${leading}${block}${trailing}${after}`;
 }
 
+function isRuntimeTrailImport(declaration: string): boolean {
+  if (!/\bfrom\s*["']4lothru["']/.test(declaration)) return false;
+  if (/^import\s+type\b/.test(declaration.trim())) return false;
+
+  const named = /\{([\s\S]*?)\}/.exec(declaration);
+  if (named) {
+    return (named[1] ?? "")
+      .split(",")
+      .map((specifier) => specifier.trim())
+      .some((specifier) => /^Trail\b/.test(specifier));
+  }
+
+  return /^import\s+Trail\b/.test(declaration.trim());
+}
+
 export function instrumentSource(
   source: string,
   lineEnding?: string,
@@ -525,9 +540,10 @@ export function instrumentSource(
   const eol = lineEnding ?? (source.includes("\r\n") ? "\r\n" : "\n");
   const { imports, firstCodeToken } = analyzeImports(source);
   const hasInit = /\bTrail\s*\.\s*init\s*\(/.test(source);
-  const hasTrailImport = imports.some(
-    (declaration) => /\bfrom\s*["']4lothru["']/.test(declaration.text) && /\bTrail\b/.test(declaration.text),
-  );
+  const hasDynamicTrailImport = /\bimport\s*\(\s*["']4lothru["']\s*\)/.test(source);
+  const hasTrailImport =
+    imports.some((declaration) => isRuntimeTrailImport(declaration.text)) ||
+    (hasInit && hasDynamicTrailImport);
   if (hasInit && hasTrailImport) return { content: source, changed: false };
 
   let content = source;
