@@ -207,6 +207,20 @@ export function guideDevServerPlugin(guidesRoot: string = GUIDES_ROOT): Plugin {
         const url = req.url ?? "";
         const pathname = url.split("?")[0] ?? url;
 
+        if (method === "GET" && pathname === "/4lothru.config.json") {
+          const projectRoot = path.resolve(guidesRoot, "..", "..");
+          const configFile = path.join(projectRoot, "4lothru.config.json");
+          if (existsSync(configFile)) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(readFileSync(configFile, "utf8"));
+            return;
+          }
+          next();
+          return;
+        }
+
         if (method === "GET" && pathname === "/guides/index.json") {
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/json");

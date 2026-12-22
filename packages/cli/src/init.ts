@@ -4,7 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { CHECK_CONFIG_FILE, loadCheckConfig } from "./check.js";
 import { configureProject } from "./configure.js";
 
-export { configureProject, clearStaleDevServerCaches, syncGuidesToPublic } from "./configure.js";
+export { configureProject, clearStaleDevServerCaches, syncGuidesToPublic, syncViewerConfigToPublic } from "./configure.js";
 export {
   detectFrameworkEntries,
   hasViewerRoute,

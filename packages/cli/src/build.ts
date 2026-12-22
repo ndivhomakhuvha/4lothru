@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { syncGuidesToPublic } from "./configure.js";
+import { syncGuidesToPublic, syncViewerConfigToPublic } from "./configure.js";
 import { REPO_ROOT, resolveDiscoveredGuides } from "./validate.js";
 
 const OUTPUT_ROOT = path.join(REPO_ROOT, "dist", "releases");
@@ -24,6 +24,7 @@ export function runBuild(options: BuildOptions = {}): void {
       outputRoot,
       removeWhenMissing: true,
     });
+    syncViewerConfigToPublic({ projectRoot: path.resolve(outputRoot, "..", "..") });
     console.log(`No guides found under ${guidesRoot ?? "guides/releases/"}.`);
     return;
   }
@@ -96,4 +97,5 @@ export function runBuild(options: BuildOptions = {}): void {
   if (synced.targetRoot) {
     console.log(`Synced guide catalog to ${path.relative(process.cwd(), synced.targetRoot) || synced.targetRoot}.`);
   }
+  syncViewerConfigToPublic({ projectRoot: path.resolve(outputRoot, "..", "..") });
 }

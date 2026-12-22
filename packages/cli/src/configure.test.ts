@@ -96,6 +96,10 @@ describe("install-time configuration", () => {
         ].join("\n"),
         "dist/index.json": "[]",
         "dist/releases/2099.01.01/GUIDE.json": "{}",
+        "4lothru.config.json": JSON.stringify({
+          application: "browz",
+          baseUrl: "http://localhost:4200",
+        }),
         ".angular/cache/22.3.0/app/dev-server/vite/deps/4lothru.js": "stale",
       },
     );
@@ -108,6 +112,10 @@ describe("install-time configuration", () => {
     expect(routesSource).toContain("children: []");
     expect(existsSync(path.join(directory, "public/guides/index.json"))).toBe(true);
     expect(existsSync(path.join(directory, "public/guides/releases/2099.01.01/GUIDE.json"))).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(directory, "public/4lothru.config.json"), "utf8"))).toMatchObject({
+      application: "browz",
+      baseUrl: "http://localhost:4200",
+    });
     expect(existsSync(path.join(directory, ".angular/cache/22.3.0/app/dev-server/vite"))).toBe(false);
 
     await runInit({ cwd: directory, fromInstall: true });

@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ViewerShell } from "./App";
 import { VIEWER_STYLES } from "./styles";
+import { resetViewerAppConfigCache } from "./app-config";
 import {
   configureViewerRuntime,
   normalizeGuideBaseUrl,
@@ -98,6 +99,7 @@ export function mountEmbeddedViewer(
     guideBaseUrl: normalizeGuideBaseUrl(options.guideBaseUrl),
   });
   setViewerReadyCallback(options.onReady ?? null);
+  resetViewerAppConfigCache();
 
   const existing = document.getElementById(STYLE_ID);
   if (existing) existing.remove();
