@@ -108,7 +108,22 @@ export function mountEmbeddedViewer(
   if (existing) existing.remove();
   const style = document.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = scopeViewerCss(VIEWER_STYLES, `#${host.id || "trail-viewer-root"}`);
+  const scope = `#${host.id || "trail-viewer-root"}`;
+  // The host is a fixed-height scroll container. Do not vertically center the
+  // whole flex container: when a page (such as the evidence page) is taller
+  // than the viewport, centered flex overflow pushes the top off-screen where
+  // it cannot be scrolled back into view. Let `.page` grow from the top and
+  // center only when it fits via min-height.
+  const layoutFix = `
+${scope} {
+  display: block;
+}
+${scope} .page {
+  min-height: 100vh;
+  justify-content: center;
+}
+`;
+  style.textContent = scopeViewerCss(VIEWER_STYLES, scope) + layoutFix;
   document.head.appendChild(style);
 
   const root = createRoot(host);
