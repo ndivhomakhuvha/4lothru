@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.15.0
+
+### Minor Changes
+
+- 2ceb93b: Add a `/license` page in the viewer for purchasing an annual commercial license through the configured Paystack-backed license API.
+
 ## 0.14.0
 
 ### Minor Changes
