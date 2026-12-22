@@ -21,7 +21,7 @@ import {
 } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 import { persistEvidenceRun, syncEvidenceRunsToRepo } from "../repo";
-import { canAuthorLocally } from "../runtime";
+import { canAuthorLocally, getViewerRuntime, viewerBaseUrl } from "../runtime";
 
 function statusLabel(status: string): string {
   if (status === "passed") return "Passed";
@@ -111,7 +111,8 @@ export default function EvidencePage() {
           : release && guideId
             ? sharedEvidenceCollectionRoute({ release, guideId })
             : sharedEvidenceCollectionRoute();
-      await copySharedLink(`${window.location.origin}${route}`);
+      const linkBase = getViewerRuntime().embedded ? viewerBaseUrl() : window.location.origin;
+      await copySharedLink(`${linkBase}${route}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not share evidence.");
     } finally {
@@ -125,7 +126,8 @@ export default function EvidencePage() {
     setSharingRunId(run.id);
     try {
       const route = await shareEvidenceRun(run);
-      await copySharedLink(`${window.location.origin}${route}`);
+      const linkBase = getViewerRuntime().embedded ? viewerBaseUrl() : window.location.origin;
+      await copySharedLink(`${linkBase}${route}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not share this evidence run.");
     } finally {
