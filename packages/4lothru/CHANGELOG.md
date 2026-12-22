@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.8.2
+
+### Patch Changes
+
+- 0ef56ff: Self-healing no longer matches unrelated controls (such as a profile button in the page header) while a guide's real target is still loading. Fuzzy matches must now share a meaningful test id, label, name, or text with the declared target, and previously learned targets that no longer resemble the declared target are ignored.
+
 ## 0.8.1
 
 ### Patch Changes
