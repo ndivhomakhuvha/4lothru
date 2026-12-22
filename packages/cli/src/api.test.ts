@@ -116,4 +116,55 @@ describe("local file API", () => {
     expect(removed.status).toBe(200);
     expect(existsSync(file)).toBe(false);
   });
+
+  it("creates, reads, and deletes short evidence links", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "4lothru-api-"));
+    tempDirectories.push(cwd);
+    const server = await startApiServer({ cwd, port: 0 });
+    servers.push(server);
+
+    const runs = [
+      {
+        id: "run-short-1",
+        guideId: "GUIDE-1",
+        release: "2099.01.01",
+        title: "Short link guide",
+        status: "passed",
+        startedAt: "2099-01-01T00:00:00.000Z",
+        steps: [],
+      },
+    ];
+
+    const created = await fetch(`${server.url}/__4lothru/short-links`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runs }),
+    });
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as { id: string; url: string; path: string };
+    expect(createdBody.id).toMatch(/^[A-Za-z0-9_-]{6,64}$/);
+    expect(createdBody.url).toBe(`/s/${createdBody.id}`);
+    expect(existsSync(path.join(cwd, createdBody.path))).toBe(true);
+
+    const loaded = await fetch(`${server.url}/__4lothru/short-links/${createdBody.id}`);
+    expect(loaded.status).toBe(200);
+    expect(await loaded.json()).toMatchObject({ id: createdBody.id, runs });
+
+    const missing = await fetch(`${server.url}/__4lothru/short-links/missing-id`);
+    expect(missing.status).toBe(404);
+
+    const invalid = await fetch(`${server.url}/__4lothru/short-links`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runs: [{ id: "invalid" }] }),
+    });
+    expect(invalid.status).toBe(400);
+
+    const removed = await fetch(`${server.url}/__4lothru/short-links/${createdBody.id}`, {
+      method: "DELETE",
+    });
+    expect(removed.status).toBe(200);
+    const afterDelete = await fetch(`${server.url}/__4lothru/short-links/${createdBody.id}`);
+    expect(afterDelete.status).toBe(404);
+  });
 });

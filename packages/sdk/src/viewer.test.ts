@@ -226,6 +226,44 @@ describe("mountViewer", () => {
     }
   });
 
+  it("opens local short evidence links through the local short-link server", async () => {
+    const run = {
+      id: "shared-run-short",
+      guideId: "PAY-1245",
+      release: "2026.08.26",
+      title: "Short linked guide",
+      status: "passed",
+      startedAt: "2026-12-22T09:00:00.000Z",
+      steps: [],
+    };
+    window.history.replaceState({}, "", "/4lothru/s/short123");
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/guides/index.json") {
+        return { ok: true, status: 200, json: async () => catalog };
+      }
+      if (url === "http://localhost:4317/__4lothru/health") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, shortLinks: true }) };
+      }
+      if (url === "http://localhost:4317/__4lothru/short-links/short123") {
+        return { ok: true, status: 200, json: async () => ({ id: "short123", runs: [run] }) };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const handle = mountViewer({});
+    try {
+      await handle.ready;
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("Shared test evidence");
+        expect(document.body.textContent).toContain("Short linked guide");
+      });
+    } finally {
+      handle.destroy();
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it("mounts a deep-linked viewer route inside the host path", async () => {
     window.history.replaceState({}, "", "/4lothru/g/2026.08.26/PAY-1245/evidence?run=missing");
     mockCatalogResponse();

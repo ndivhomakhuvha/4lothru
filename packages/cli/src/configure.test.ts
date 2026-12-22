@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   clearStaleDevServerCaches,
   configureProject,
+  ensureDevServerScript,
   runInit,
   syncGuidesToPublic,
 } from "./init.js";
@@ -64,6 +65,32 @@ describe("clearStaleDevServerCaches", () => {
     expect(removed.length).toBeGreaterThanOrEqual(2);
     expect(existsSync(path.join(directory, ".angular/cache/22.3.0/app/dev-server/vite"))).toBe(false);
     expect(existsSync(path.join(directory, "node_modules", ".vite"))).toBe(false);
+  });
+});
+
+describe("ensureDevServerScript", () => {
+  it("wraps the start or dev script with 4lothru dev once", () => {
+    const directory = createProject({ scripts: { start: "ng serve", test: "vitest" } });
+
+    const first = ensureDevServerScript(directory);
+    expect(first).toMatchObject({
+      script: "start",
+      command: "4lothru dev -- ng serve",
+      changed: true,
+    });
+    const pkg = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
+    expect(pkg.scripts).toEqual({ start: "4lothru dev -- ng serve", test: "vitest" });
+
+    const second = ensureDevServerScript(directory);
+    expect(second?.changed).toBe(false);
+    expect(JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")).scripts.start).toBe(
+      "4lothru dev -- ng serve",
+    );
+  });
+
+  it("prefers a dev script over start", () => {
+    const directory = createProject({ scripts: { dev: "vite", start: "node server.js" } });
+    expect(ensureDevServerScript(directory)?.command).toBe("4lothru dev -- vite");
   });
 });
 

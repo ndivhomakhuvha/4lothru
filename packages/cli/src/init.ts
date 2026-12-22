@@ -4,7 +4,13 @@ import { createInterface } from "node:readline/promises";
 import { CHECK_CONFIG_FILE, loadCheckConfig } from "./check.js";
 import { configureProject } from "./configure.js";
 
-export { configureProject, clearStaleDevServerCaches, syncGuidesToPublic, syncViewerConfigToPublic } from "./configure.js";
+export {
+  configureProject,
+  clearStaleDevServerCaches,
+  ensureDevServerScript,
+  syncGuidesToPublic,
+  syncViewerConfigToPublic,
+} from "./configure.js";
 export {
   detectFrameworkEntries,
   hasViewerRoute,
@@ -252,6 +258,7 @@ function updatePackageJson(cwd: string, answers: InitAnswers): void {
     const scripts = (pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<string, string>;
     scripts["guides:check"] = "4lothru check";
     scripts["guides:api"] = "4lothru api";
+    scripts["guides:dev"] = "4lothru dev";
     pkg.scripts = scripts;
   }
 
@@ -322,6 +329,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitAnswers | 
     }
     for (const file of configuration.angularRoutes) {
       if (file.changed) console.log(`✓ Added /4lothru route to ${path.relative(cwd, file.file)}`);
+    }
+    if (configuration.devServer?.changed) {
+      console.log(
+        `✓ Wrapped npm run ${configuration.devServer.script} to start the local 4lothru short-link server automatically`,
+      );
     }
     if (configuration.guides.targetRoot) {
       console.log(`✓ Published built guides to ${path.relative(cwd, configuration.guides.targetRoot)}`);

@@ -1,4 +1,13 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import {
   instrumentAngularViewerRoute,
@@ -16,7 +25,15 @@ export interface ProjectConfiguration {
   instrumentation: InstrumentResult;
   angularRoutes: InstrumentedFile[];
   guides: GuideSyncResult;
+  devServer: DevServerScriptResult | null;
   clearedCaches: string[];
+}
+
+export interface DevServerScriptResult {
+  packageJson: string;
+  script: string;
+  command: string;
+  changed: boolean;
 }
 
 export interface GuideSyncOptions {
@@ -170,6 +187,41 @@ export function syncViewerConfigToPublic(options: { projectRoot?: string } = {})
   return target;
 }
 
+/**
+ * Wraps the app's dev/start script so the local 4lothru short-link service
+ * starts together with the dev server and is available to Trail.init().
+ */
+export function ensureDevServerScript(cwd = process.cwd()): DevServerScriptResult | null {
+  if (isWorkspace(cwd)) return null;
+  const packageJson = path.join(cwd, "package.json");
+  if (!existsSync(packageJson)) return null;
+  let pkg: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(readFileSync(packageJson, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    pkg = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const scripts = (pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {}) as Record<string, unknown>;
+  const script =
+    typeof scripts.dev === "string" && scripts.dev.trim()
+      ? "dev"
+      : typeof scripts.start === "string" && scripts.start.trim()
+        ? "start"
+        : null;
+  if (!script) return null;
+  const original = String(scripts[script]);
+  if (/\b4lothru\s+(?:dev|api)\b/.test(original)) {
+    return { packageJson, script, command: original, changed: false };
+  }
+  const command = `4lothru dev -- ${original}`;
+  scripts[script] = command;
+  pkg.scripts = scripts;
+  writeFileSync(packageJson, `${JSON.stringify(pkg, null, 2)}\n`);
+  return { packageJson, script, command, changed: true };
+}
+
 export function configureProject(cwd = process.cwd()): ProjectConfiguration & {
   viewerConfig: ViewerConfigSyncResult;
 } {
@@ -178,6 +230,7 @@ export function configureProject(cwd = process.cwd()): ProjectConfiguration & {
     instrumentation.framework === "angular" ? instrumentAngularViewerRoute(cwd) : [];
   const guides = syncExistingGuidesToPublic(cwd);
   const viewerConfig = { target: syncViewerConfigToPublic({ projectRoot: cwd }) };
+  const devServer = ensureDevServerScript(cwd);
   const clearedCaches = clearStaleDevServerCaches(cwd);
 
   return {
@@ -185,6 +238,7 @@ export function configureProject(cwd = process.cwd()): ProjectConfiguration & {
     angularRoutes,
     guides,
     viewerConfig,
+    devServer,
     clearedCaches,
   };
 }

@@ -277,11 +277,29 @@ async function encodeEvidenceShareRoute(runs: EvidenceRun[], route: string): Pro
   return `${route}#evidence=${payload}`;
 }
 
+async function createShortEvidenceLink(apiBase: string, runs: EvidenceRun[]): Promise<string | null> {
+  try {
+    const response = await fetch(`${apiBase}/__4lothru/short-links`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runs }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { id?: unknown; url?: unknown };
+    if (typeof body.url === "string" && body.url.startsWith("/")) return body.url;
+    if (typeof body.id === "string" && body.id) return `/s/${encodeURIComponent(body.id)}`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Creates a shareable evidence route. In the embedded viewer with a local API
- * it writes the run files; otherwise (including deployed static environments)
- * it embeds the compressed evidence in the link hash so anyone with the link
- * can open it without a backend.
+ * Creates a shareable evidence route. In the embedded viewer with the local
+ * 4lothru service it writes the run files and stores a short link; if the
+ * short-link server is unavailable (or on deployed static environments) it
+ * falls back to embedding the compressed evidence in the link hash so anyone
+ * with the link can open it without a backend.
  */
 export async function shareEvidenceLink(runs: EvidenceRun[], targetRoute: string): Promise<string> {
   if (getViewerRuntime().embedded) {
@@ -290,13 +308,40 @@ export async function shareEvidenceLink(runs: EvidenceRun[], targetRoute: string
       for (const run of runs) {
         await saveEvidenceRunToApi(apiBase, run).catch(() => undefined);
       }
+      const shortRoute = await createShortEvidenceLink(apiBase, runs);
+      if (shortRoute) return shortRoute;
     }
-    // Always include the evidence payload in the link so it works on deployed
-    // environments and on local machines even without the local API running.
     return encodeEvidenceShareRoute(runs, targetRoute);
   }
   await shareEvidenceRuns(runs);
   return targetRoute;
+}
+
+/** Loads runs stored by the local 4lothru short-link server. */
+export async function loadShortLinkRuns(shortId: string): Promise<EvidenceRun[]> {
+  const apiBase = await getEvidenceApiBaseUrl();
+  if (!apiBase) {
+    throw new Error(
+      "The local 4lothru short-link server is not running. Start your app with `4lothru dev` (or run `npx 4lothru api`) and reload this link.",
+    );
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}/__4lothru/short-links/${encodeURIComponent(shortId)}`);
+  } catch {
+    throw new Error("Could not reach the local 4lothru short-link server. Keep it running and reload this link.");
+  }
+  if (response.status === 404) {
+    throw new Error("This short evidence link was not found. It may have been removed from the local short-link server.");
+  }
+  if (!response.ok) throw new Error(`Could not load this short evidence link (${response.status}).`);
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    throw new Error("The short evidence link is not valid JSON.");
+  }
+  return parseRuns(raw);
 }
 
 export async function shareEvidenceRun(run: EvidenceRun): Promise<string> {

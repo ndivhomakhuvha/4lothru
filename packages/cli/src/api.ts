@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import {
   existsSync,
@@ -71,9 +72,67 @@ async function readBody(req: IncomingMessage, maxBytes = 5 * 1024 * 1024): Promi
 }
 
 const MAX_EVIDENCE_BYTES = 100 * 1024 * 1024;
+const SHORT_LINK_ID_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
 
 function evidenceRunPath(release: string, guideId: string, runId: string): string {
   return `evidence/${release}/${guideId}/${runId}.json`;
+}
+
+function shortLinkDirectory(cwd: string): string {
+  return path.resolve(cwd, ".4lothru", "short-links");
+}
+
+function shortLinkFile(cwd: string, id: string): string | null {
+  if (!SHORT_LINK_ID_PATTERN.test(id)) return null;
+  const root = shortLinkDirectory(cwd);
+  const file = path.resolve(root, `${id}.json`);
+  const relative = path.relative(root, file);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return file;
+}
+
+function parseEvidenceList(raw: unknown): EvidenceRun[] | null {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { runs?: unknown }).runs)
+      ? (raw as { runs: unknown[] }).runs
+      : raw && typeof raw === "object" && "id" in raw
+        ? [raw]
+        : null;
+  if (!list || list.length === 0) return null;
+  const runs: EvidenceRun[] = [];
+  for (const candidate of list) {
+    const parsed = EvidenceRunSchema.safeParse(candidate);
+    if (!parsed.success) return null;
+    runs.push(parsed.data);
+  }
+  return runs;
+}
+
+interface ShortLinkRecord {
+  id: string;
+  createdAt: string;
+  runs: EvidenceRun[];
+}
+
+function readShortLink(file: string): ShortLinkRecord | null {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<ShortLinkRecord> | null;
+    if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !Array.isArray(raw.runs)) return null;
+    const runs: EvidenceRun[] = [];
+    for (const candidate of raw.runs) {
+      const parsed = EvidenceRunSchema.safeParse(candidate);
+      if (!parsed.success) return null;
+      runs.push(parsed.data);
+    }
+    return {
+      id: raw.id,
+      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date(0).toISOString(),
+      runs,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function evidenceFile(cwd: string, release: string, guideId: string, runId: string): string | null {
@@ -133,7 +192,60 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
           ok: true,
           guidesRoot: path.relative(cwd, guidesRoot) || "guides/releases",
           evidenceRoot: path.relative(cwd, evidenceRoot) || "evidence",
+          shortLinks: true,
         });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/__4lothru/short-links") {
+        const body = await readBody(req, MAX_EVIDENCE_BYTES);
+        const runs = parseEvidenceList(body);
+        if (!runs) {
+          sendJson(res, 400, { error: "No valid evidence runs were provided." });
+          return;
+        }
+        const directory = shortLinkDirectory(cwd);
+        mkdirSync(directory, { recursive: true });
+        let id = randomBytes(6).toString("base64url");
+        let file = shortLinkFile(cwd, id);
+        while (!file || existsSync(file)) {
+          id = randomBytes(6).toString("base64url");
+          file = shortLinkFile(cwd, id);
+        }
+        const record: ShortLinkRecord = { id, createdAt: new Date().toISOString(), runs };
+        writeFileSync(file, `${JSON.stringify(record)}\n`);
+        sendJson(res, 201, {
+          id,
+          url: `/s/${id}`,
+          apiUrl: `/__4lothru/short-links/${id}`,
+          path: `.4lothru/short-links/${id}.json`,
+          createdAt: record.createdAt,
+        });
+        return;
+      }
+
+      const shortLinkMatch =
+        method === "GET" || method === "DELETE"
+          ? /^\/__4lothru\/short-links\/([^/]+)$/.exec(pathname)
+          : null;
+      if (shortLinkMatch) {
+        const id = decodeSegment(shortLinkMatch[1] ?? "");
+        const file = id ? shortLinkFile(cwd, id) : null;
+        if (!file || !existsSync(file)) {
+          sendJson(res, 404, { error: "Short link not found." });
+          return;
+        }
+        if (method === "DELETE") {
+          unlinkSync(file);
+          sendJson(res, 200, { deleted: true, id });
+          return;
+        }
+        const record = readShortLink(file);
+        if (!record) {
+          sendJson(res, 422, { error: "Short link file is invalid." });
+          return;
+        }
+        sendJson(res, 200, record);
         return;
       }
 
@@ -385,12 +497,13 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
+        server.closeAllConnections?.();
       }),
   };
 }
 
 export async function runApi(options: ApiServerOptions = {}): Promise<void> {
   const handle = await startApiServer(options);
-  console.log(`4lothru local file API listening on ${handle.url}`);
-  console.log("Keep this running while using the built-in /4lothru viewer to save guides.");
+  console.log(`4lothru local file and short-link API listening on ${handle.url}`);
+  console.log("Keep this running while using the built-in /4lothru viewer to save guides and share evidence links.");
 }
