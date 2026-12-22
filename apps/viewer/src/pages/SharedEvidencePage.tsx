@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import type { EvidenceRun } from "@4lothru/guide-schema";
 import { saveEvidenceRun } from "../evidence";
 import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
-import { loadSharedEvidenceRuns, sharedEvidenceCollectionRoute } from "../shared-evidence";
+import {
+  decodeEvidenceShareHash,
+  loadSharedEvidenceRuns,
+  sharedEvidenceCollectionRoute,
+} from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
 
 function statusLabel(status: string): string {
@@ -14,6 +18,7 @@ function statusLabel(status: string): string {
 
 export default function SharedEvidencePage() {
   const { release, guideId, runId } = useParams<{ release?: string; guideId?: string; runId?: string }>();
+  const location = useLocation();
   const [runs, setRuns] = useState<EvidenceRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,22 +31,37 @@ export default function SharedEvidencePage() {
     setLoading(true);
     setError("");
     setNotice("");
-    void loadSharedEvidenceRuns({ release, guideId, runId })
-      .then((loaded) => {
+    void (async () => {
+      try {
+        const fromHash = location.hash ? await decodeEvidenceShareHash(location.hash) : null;
+        let loaded: EvidenceRun[];
+        if (fromHash) {
+          loaded = fromHash.filter(
+            (run) =>
+              (!release || run.release === release) &&
+              (!guideId || run.guideId === guideId) &&
+              (!runId || run.id === runId),
+          );
+          if (loaded.length === 0) {
+            throw new Error("This shared evidence link does not contain evidence for this guide.");
+          }
+        } else {
+          loaded = await loadSharedEvidenceRuns({ release, guideId, runId });
+        }
         if (cancelled) return;
         setRuns(loaded);
         setLoading(false);
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (cancelled) return;
         setRuns([]);
         setError(cause instanceof Error ? cause.message : "Could not load this shared evidence.");
         setLoading(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [release, guideId, runId]);
+  }, [release, guideId, runId, location.hash]);
 
   const title = useMemo(() => {
     if (runId) return runs[0]?.title ?? runs[0]?.guideId ?? runId;

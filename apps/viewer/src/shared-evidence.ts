@@ -27,13 +27,10 @@ export function sharedEvidenceCollectionDataUrl(collection?: SharedEvidenceColle
 export async function shareEvidenceRuns(runs: EvidenceRun[]): Promise<string[]> {
   if (getViewerRuntime().embedded) {
     const apiBase = await getEvidenceApiBaseUrl();
-    if (!apiBase) {
-      throw new Error(
-        "Could not share evidence. Keep `npx 4lothru api` running locally to create shareable evidence links.",
-      );
-    }
-    for (const run of runs) {
-      await saveEvidenceRunToApi(apiBase, run);
+    if (apiBase) {
+      for (const run of runs) {
+        await saveEvidenceRunToApi(apiBase, run);
+      }
     }
     return runs.map(sharedEvidenceRoute);
   }
@@ -74,9 +71,99 @@ export async function shareEvidenceRuns(runs: EvidenceRun[]): Promise<string[]> 
   return runs.map(sharedEvidenceRoute);
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function encodeEvidencePayload(runs: EvidenceRun[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(runs));
+  if (typeof CompressionStream !== "undefined") {
+    try {
+      const compressed = await new Response(
+        new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new CompressionStream("gzip")),
+      ).arrayBuffer();
+      return `z${bytesToBase64Url(new Uint8Array(compressed))}`;
+    } catch {
+      // Fall through to an uncompressed payload.
+    }
+  }
+  return `j${bytesToBase64Url(bytes)}`;
+}
+
+/** Decodes a self-contained evidence payload from a shared link's `#evidence=...` hash. */
+export async function decodeEvidenceShareHash(hash: string): Promise<EvidenceRun[] | null> {
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!raw.startsWith("evidence=")) return null;
+  const payload = raw.slice("evidence=".length);
+  if (!payload) throw new Error("The shared evidence link is missing its evidence payload.");
+  const mode = payload[0];
+  const data = base64UrlToBytes(payload.slice(1));
+  let bytes = data;
+  if (mode === "z") {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("This browser cannot decompress the shared evidence link.");
+    }
+    bytes = new Uint8Array(
+      await new Response(
+        new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip")),
+      ).arrayBuffer(),
+    );
+  } else if (mode !== "j") {
+    throw new Error("The shared evidence link has an unsupported format.");
+  }
+  let rawData: unknown;
+  try {
+    rawData = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error("The shared evidence link is not valid JSON.");
+  }
+  return parseRuns(rawData);
+}
+
+async function encodeEvidenceShareRoute(runs: EvidenceRun[], route: string): Promise<string> {
+  const payload = await encodeEvidencePayload(runs);
+  return `${route}#evidence=${payload}`;
+}
+
+/**
+ * Creates a shareable evidence route. In the embedded viewer with a local API
+ * it writes the run files; otherwise (including deployed static environments)
+ * it embeds the compressed evidence in the link hash so anyone with the link
+ * can open it without a backend.
+ */
+export async function shareEvidenceLink(runs: EvidenceRun[], targetRoute: string): Promise<string> {
+  if (getViewerRuntime().embedded) {
+    const apiBase = await getEvidenceApiBaseUrl();
+    if (apiBase) {
+      for (const run of runs) {
+        await saveEvidenceRunToApi(apiBase, run).catch(() => undefined);
+      }
+    }
+    // Always include the evidence payload in the link so it works on deployed
+    // environments and on local machines even without the local API running.
+    return encodeEvidenceShareRoute(runs, targetRoute);
+  }
+  await shareEvidenceRuns(runs);
+  return targetRoute;
+}
+
 export async function shareEvidenceRun(run: EvidenceRun): Promise<string> {
-  const [route] = await shareEvidenceRuns([run]);
-  return route ?? sharedEvidenceRoute(run);
+  return shareEvidenceLink([run], sharedEvidenceRoute(run));
 }
 
 /** Updates an already-shared run file. Returns false when the run has not been shared. */

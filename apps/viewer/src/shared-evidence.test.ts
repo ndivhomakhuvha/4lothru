@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EvidenceRun } from "@4lothru/guide-schema";
 import { resetRepoConnectionState } from "./repo";
 import { configureViewerRuntime, resetViewerRuntime } from "./runtime";
-import { loadSharedEvidenceRuns, shareEvidenceRun } from "./shared-evidence";
+import { decodeEvidenceShareHash, loadSharedEvidenceRuns, shareEvidenceRun } from "./shared-evidence";
 
 const run: EvidenceRun = {
   id: "run-share-1",
@@ -43,7 +43,8 @@ describe("shared evidence with local 4lothru API", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const route = await shareEvidenceRun(run);
-    expect(route).toBe("/shared-evidence/My%20Res/RECORDED-GUIDE/run-share-1");
+    expect(route.startsWith("/shared-evidence/My%20Res/RECORDED-GUIDE/run-share-1#evidence=")).toBe(true);
+    expect(await decodeEvidenceShareHash(route.slice(route.indexOf("#")))).toEqual([run]);
     const loaded = await loadSharedEvidenceRuns({
       release: "My Res",
       guideId: "RECORDED-GUIDE",
@@ -54,5 +55,19 @@ describe("shared evidence with local 4lothru API", () => {
       "http://localhost:4317/__4lothru/evidence",
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  it("creates a self-contained share link when no local API is reachable", async () => {
+    configureViewerRuntime({ embedded: true });
+    const fetchMock = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const route = await shareEvidenceRun(run);
+    expect(route.startsWith("/shared-evidence/My%20Res/RECORDED-GUIDE/run-share-1#evidence=")).toBe(true);
+    const hash = route.slice(route.indexOf("#"));
+    expect(await decodeEvidenceShareHash(hash)).toEqual([run]);
+    expect(await decodeEvidenceShareHash("")).toBeNull();
   });
 });

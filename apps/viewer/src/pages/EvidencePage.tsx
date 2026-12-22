@@ -14,7 +14,7 @@ import TicketEditor from "../components/TicketEditor";
 import { buildEvidenceReportHtml, downloadFile } from "../evidence-report";
 import {
   loadSharedEvidenceRuns,
-  shareEvidenceRun,
+  shareEvidenceLink,
   shareEvidenceRuns,
   sharedEvidenceCollectionRoute,
   sharedEvidenceRoute,
@@ -104,15 +104,15 @@ export default function EvidencePage() {
     setNotice("");
     setSharingAll(true);
     try {
-      const routes = await shareEvidenceRuns(displayedRuns);
       const route =
         selectedRun && displayedRuns.length === 1
-          ? (routes[0] ?? sharedEvidenceRoute(displayedRuns[0]!))
+          ? sharedEvidenceRoute(displayedRuns[0]!)
           : release && guideId
             ? sharedEvidenceCollectionRoute({ release, guideId })
             : sharedEvidenceCollectionRoute();
+      const shareRoute = await shareEvidenceLink(displayedRuns, route);
       const linkBase = getViewerRuntime().embedded ? viewerBaseUrl() : window.location.origin;
-      await copySharedLink(`${linkBase}${route}`);
+      await copySharedLink(`${linkBase}${shareRoute}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not share evidence.");
     } finally {
@@ -125,7 +125,7 @@ export default function EvidencePage() {
     setNotice("");
     setSharingRunId(run.id);
     try {
-      const route = await shareEvidenceRun(run);
+      const route = await shareEvidenceLink([run], sharedEvidenceRoute(run));
       const linkBase = getViewerRuntime().embedded ? viewerBaseUrl() : window.location.origin;
       await copySharedLink(`${linkBase}${route}`);
     } catch (cause) {
@@ -226,28 +226,26 @@ export default function EvidencePage() {
                 local <code>4lothru api</code> is connected; otherwise runs stay in this browser&apos;s IndexedDB.
               </>
             ) : (
-              "Evidence runs from this environment are stored locally in this browser."
+              "Evidence runs from this environment are stored locally in this browser. Sharing copies a self-contained link containing the evidence."
             )}
           </p>
         </div>
         <div className="evidence-actions">
-          {canAuthor ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={displayedRuns.length === 0 || sharingAll}
-              title="Writes the displayed runs to the local shared-evidence folder and copies a link others can open."
-              onClick={() => void shareAllRuns()}
-            >
-              {sharingAll
-                ? "Sharing…"
-                : selectedRun
-                  ? "Share run"
-                  : release && guideId
-                    ? "Share all runs"
-                    : "Share evidence"}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={displayedRuns.length === 0 || sharingAll}
+            title="Copies a shareable evidence link others can open."
+            onClick={() => void shareAllRuns()}
+          >
+            {sharingAll
+              ? "Sharing…"
+              : selectedRun
+                ? "Share run"
+                : release && guideId
+                  ? "Share all runs"
+                  : "Share evidence"}
+          </button>
           <button type="button" className="btn btn-secondary" disabled={displayedRuns.length === 0} onClick={downloadBundle}>
             Download JSON
           </button>
@@ -347,16 +345,14 @@ export default function EvidencePage() {
                   </p>
                 </div>
                 <div className="evidence-run-actions">
-                  {canAuthor ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={sharingRunId === run.id}
-                      onClick={() => void shareRun(run)}
-                    >
-                      {sharingRunId === run.id ? "Sharing…" : "Share run"}
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={sharingRunId === run.id}
+                    onClick={() => void shareRun(run)}
+                  >
+                    {sharingRunId === run.id ? "Sharing…" : "Share run"}
+                  </button>
                   <button type="button" className="btn btn-secondary" onClick={() => startRename(run)}>
                     Rename
                   </button>
