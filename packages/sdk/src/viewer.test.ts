@@ -144,6 +144,10 @@ describe("mountViewer", () => {
 
     clickElement(document.querySelector('a[href="/releases/2026.08.26"]'));
     await waitFor(() => {
+      expect(document.querySelector('a[href="/releases/2026.08.26/features/Create%20a%20Payment"]')).not.toBeNull();
+    });
+    clickElement(document.querySelector('a[href="/releases/2026.08.26/features/Create%20a%20Payment"]'));
+    await waitFor(() => {
       expect(document.querySelector('a[href="/g/2026.08.26/PAY-1245"]')).not.toBeNull();
     });
     const payment = document.querySelector<HTMLAnchorElement>('a[href="/g/2026.08.26/PAY-1245"]')!;
@@ -329,7 +333,7 @@ describe("mountViewer", () => {
 
     await waitFor(() => {
       expect(document.querySelector(".catalog-page h1")?.textContent).toBe("2099.06.06");
-      expect(document.body.textContent).toContain("No guides are available in this release.");
+      expect(document.body.textContent).toContain("No features are available in this release.");
     });
     expect(window.localStorage?.getItem("4lothru:releases") ?? "2099.06.06").toContain("2099.06.06");
     handle.destroy();

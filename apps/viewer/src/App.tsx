@@ -14,6 +14,7 @@ import { initializeRepoConnection, persistEvidenceRun } from "./repo";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
+import FeaturePage from "./pages/FeaturePage";
 import EditorPage from "./pages/EditorPage";
 import EvidencePage from "./pages/EvidencePage";
 import SharedEvidencePage from "./pages/SharedEvidencePage";
@@ -36,6 +37,7 @@ function ViewerRoutes() {
     <Routes>
       <Route path="/" element={<HomePage />} />
       <Route path="/releases/:release" element={<ReleasePage />} />
+      <Route path="/releases/:release/features/:feature" element={<FeaturePage />} />
       <Route path="/g/:release/:guideId" element={<GuidePage />} />
       <Route path="/g/:release/:guideId/evidence" element={<EvidencePage />} />
       <Route path="/evidence" element={<EvidencePage />} />
