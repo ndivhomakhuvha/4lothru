@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.11.1
+
+### Patch Changes
+
+- 48244da: Self-contained evidence share links now re-encode screenshots as adaptive WebP previews sized to keep shared links compact, typically reducing link length by several times, while existing `#evidence=` links remain supported.
+
 ## 0.11.0
 
 ### Minor Changes
