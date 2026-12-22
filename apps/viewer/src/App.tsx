@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { EvidenceRunSchema } from "@4lothru/guide-schema";
 import { saveEvidenceRun } from "./evidence";
 import { shareEvidenceRun } from "./shared-evidence";
+import { subscribeViewerNotice } from "./runtime";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
@@ -29,7 +30,18 @@ function ViewerRoutes() {
   );
 }
 
-export default function App() {
+function ViewerNotice() {
+  const [notice, setNotice] = useState("");
+  useEffect(() => subscribeViewerNotice(setNotice), []);
+  if (!notice) return null;
+  return (
+    <div className="notice notice-superseded viewer-notice" role="status">
+      {notice}
+    </div>
+  );
+}
+
+export function ViewerShell() {
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       const data = event.data as { type?: unknown; run?: unknown } | null;
@@ -55,10 +67,17 @@ export default function App() {
   }, []);
 
   return (
+    <div className="page">
+      <ViewerNotice />
+      <ViewerRoutes />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
     <BrowserRouter>
-      <div className="page">
-        <ViewerRoutes />
-      </div>
+      <ViewerShell />
     </BrowserRouter>
   );
 }

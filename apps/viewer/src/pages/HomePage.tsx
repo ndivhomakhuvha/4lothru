@@ -5,30 +5,61 @@ import { loadGuideCatalog } from "../catalog";
 import { healthKey, healthMap, loadGuideHealth, type GuideHealth } from "../health";
 import CreateReleaseControl from "../components/CreateReleaseControl";
 import RenameReleaseControl from "../components/RenameReleaseControl";
-import { listCatalogReleases, renameRelease } from "../guide-admin";
+import { deleteRelease, listCatalogReleases, renameRelease } from "../guide-admin";
+import { connectRepoFolder, useRepoStatus } from "../repo";
+import { markViewerReady, setViewerNotice } from "../runtime";
 import { loadSettings, saveSettings } from "../settings";
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const repoStatus = useRepoStatus();
   const [guides, setGuides] = useState<GuideSummary[]>([]);
   const [catalogReleases, setCatalogReleases] = useState<string[]>([]);
   const [health, setHealth] = useState<Map<string, GuideHealth>>(new Map());
   const [recordingEnabled, setRecordingEnabled] = useState(() => loadSettings().recordingEnabled);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [connectingRepo, setConnectingRepo] = useState(false);
 
   useEffect(() => {
-    void loadGuideCatalog()
-      .then((loaded) => {
+    let cancelled = false;
+    const refreshHealth = () =>
+      void loadGuideHealth()
+        .then((entries) => {
+          if (!cancelled) setHealth(healthMap(entries));
+        })
+        .catch(() => undefined);
+    const load = async () => {
+      try {
+        const loaded = await loadGuideCatalog();
+        if (cancelled) return;
         setGuides(loaded);
         setState("ready");
-      })
-      .catch(() => setState("error"));
-    void listCatalogReleases().then(setCatalogReleases);
-    void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
-    const refresh = () => void loadGuideHealth().then((entries) => setHealth(healthMap(entries)));
+      } catch {
+        if (!cancelled) setState("error");
+      }
+      try {
+        const releases = await listCatalogReleases();
+        if (!cancelled) setCatalogReleases(releases);
+      } catch {
+        // Local releases are optional when the catalog is unavailable.
+      }
+      await refreshHealth();
+      if (!cancelled) setInitialLoaded(true);
+    };
+    void load();
+    const refresh = () => void refreshHealth();
     window.addEventListener("4lothru:evidence-updated", refresh);
-    return () => window.removeEventListener("4lothru:evidence-updated", refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("4lothru:evidence-updated", refresh);
+    };
   }, []);
+
+  useEffect(() => {
+    if (initialLoaded) markViewerReady();
+  }, [initialLoaded]);
 
   function toggleRecording(enabled: boolean) {
     setRecordingEnabled(enabled);
@@ -36,6 +67,7 @@ export default function HomePage() {
   }
 
   async function handleRenameRelease(oldRelease: string, nextRelease: string) {
+    setActionError("");
     await renameRelease(oldRelease, nextRelease, {
       renameCatalog: guides.some((guide) => guide.release === oldRelease && !guide.local),
     });
@@ -45,6 +77,38 @@ export default function HomePage() {
     ]);
     if (loaded) setGuides(loaded);
     setCatalogReleases(loadedReleases);
+  }
+
+  async function handleDeleteRelease(release: string) {
+    const hasCatalog =
+      guides.some((guide) => guide.release === release && !guide.local) ||
+      catalogReleases.includes(release) ||
+      (await listCatalogReleases()).includes(release);
+    const message = hasCatalog
+      ? `Delete release "${release}" and every guide in guides/releases/${release}? This cannot be undone.`
+      : `Delete release "${release}" and its locally imported guides from your browser library?`;
+    if (!window.confirm(message)) return;
+    setActionError("");
+    try {
+      await deleteRelease(release, { deleteCatalog: hasCatalog });
+      const [loaded, loadedReleases] = await Promise.all([
+        loadGuideCatalog().catch(() => null),
+        listCatalogReleases(),
+      ]);
+      if (loaded) setGuides(loaded);
+      setCatalogReleases(loadedReleases);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not delete this release.");
+    }
+  }
+
+  async function handleConnectRepo() {
+    setConnectingRepo(true);
+    try {
+      setViewerNotice(await connectRepoFolder());
+    } finally {
+      setConnectingRepo(false);
+    }
   }
 
   const releaseGroups = guides.reduce((groups, guide) => {
@@ -81,6 +145,18 @@ export default function HomePage() {
           <Link className="btn btn-secondary" to="/evidence">
             Evidence
           </Link>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={connectingRepo}
+            onClick={() => void handleConnectRepo()}
+          >
+            {connectingRepo
+              ? "Connecting…"
+              : repoStatus.connected
+                ? "Change repo folder"
+                : "Connect repo folder"}
+          </button>
           <label className="settings-toggle">
             <input
               type="checkbox"
@@ -92,6 +168,7 @@ export default function HomePage() {
         </div>
       </header>
 
+      {actionError ? <p className="form-error">{actionError}</p> : null}
       {state === "loading" ? <p className="hint">Loading guides&hellip;</p> : null}
       {state === "error" ? (
         <div className="error-card">
@@ -126,6 +203,13 @@ export default function HomePage() {
                 compact
                 onRename={(nextRelease) => handleRenameRelease(release, nextRelease)}
               />
+              <button
+                type="button"
+                className="link-button run-action-danger"
+                onClick={() => void handleDeleteRelease(release)}
+              >
+                Delete release
+              </button>
             </div>
           );
         })}

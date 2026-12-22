@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import type { EvidenceRun, GuideTicket } from "@4lothru/guide-schema";
 import {
   buildEvidenceBundle,
@@ -38,7 +38,8 @@ export default function EvidencePage() {
   const [draftTitle, setDraftTitle] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const selectedRun = new URLSearchParams(window.location.search).get("run");
+  const location = useLocation();
+  const selectedRun = new URLSearchParams(location.search).get("run");
 
   const load = useCallback(async () => {
     const [local, shared] = await Promise.all([

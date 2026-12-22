@@ -1,4 +1,9 @@
-import type { EvidenceRun } from "../../guide-schema/src/index.js";
+import {
+  EvidenceBundleSchema,
+  EvidenceRunSchema,
+  type EvidenceBundle,
+  type EvidenceRun,
+} from "../../guide-schema/src/index.js";
 
 /**
  * Local browser evidence storage. There is no server or database: evidence runs
@@ -121,6 +126,56 @@ export async function deleteEvidenceRun(id: string): Promise<void> {
     try {
       const tx = db.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export function mergeEvidenceRuns(...groups: EvidenceRun[][]): EvidenceRun[] {
+  const byId = new Map<string, EvidenceRun>();
+  for (const group of groups) {
+    for (const run of group) {
+      if (!byId.has(run.id)) byId.set(run.id, run);
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+export async function importEvidenceBundleText(text: string): Promise<number> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("The evidence file is not valid JSON.");
+  }
+  const list = Array.isArray(raw) ? raw : (raw as { runs?: unknown })?.runs;
+  if (!Array.isArray(list)) throw new Error("No evidence runs found in the file.");
+  let imported = 0;
+  for (const entry of list) {
+    const parsed = EvidenceRunSchema.safeParse(entry);
+    if (!parsed.success) continue;
+    await saveEvidenceRun(parsed.data);
+    imported += 1;
+  }
+  return imported;
+}
+
+export function buildEvidenceBundle(runs: EvidenceRun[]): EvidenceBundle {
+  return EvidenceBundleSchema.parse({ exportedAt: new Date().toISOString(), runs });
+}
+
+export async function clearEvidenceRuns(): Promise<void> {
+  memory.clear();
+  const db = await openDatabase();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

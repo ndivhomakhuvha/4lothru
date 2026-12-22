@@ -1,5 +1,12 @@
 import { GuideCatalogSchema, type GuideCatalogEntry } from "@4lothru/guide-schema";
-import { loadLocalGuides, localGuideCatalogEntry, loadTicketLink } from "./library";
+import {
+  loadHiddenGuides,
+  loadHiddenReleases,
+  loadLocalGuides,
+  loadTicketLink,
+  localGuideCatalogEntry,
+} from "./library";
+import { catalogUrl, guideResourceUrl } from "./runtime";
 
 export type GuideSummary = GuideCatalogEntry;
 
@@ -8,10 +15,17 @@ export interface GuideCatalogRepository {
 }
 
 function withLocalOverrides(remote: GuideSummary[]): GuideSummary[] {
+  const hiddenReleases = new Set(loadHiddenReleases());
+  const hiddenGuides = new Set(loadHiddenGuides());
   const merged = new Map<string, GuideSummary>();
-  for (const entry of remote) merged.set(`${entry.release}::${entry.id}`, entry);
+  for (const entry of remote) {
+    if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
+    merged.set(`${entry.release}::${entry.id}`, entry);
+  }
   for (const guide of loadLocalGuides()) {
-    merged.set(`${guide.release}::${guide.id}`, localGuideCatalogEntry(guide));
+    const entry = localGuideCatalogEntry(guide);
+    if (hiddenReleases.has(entry.release) || hiddenGuides.has(`${entry.release}::${entry.id}`)) continue;
+    merged.set(`${entry.release}::${entry.id}`, entry);
   }
   return [...merged.values()]
     .map((entry) => {
@@ -21,10 +35,12 @@ function withLocalOverrides(remote: GuideSummary[]): GuideSummary[] {
     .sort((a, b) => `${a.release}/${a.id}`.localeCompare(`${b.release}/${b.id}`));
 }
 
+export { guideResourceUrl };
+
 export class HttpGuideCatalogRepository implements GuideCatalogRepository {
   async listGuides(): Promise<GuideSummary[]> {
     try {
-      const response = await fetch("/guides/index.json");
+      const response = await fetch(catalogUrl(), { credentials: "same-origin" });
       if (!response.ok) throw new Error(`Guide catalog request failed with ${response.status}.`);
       const result = GuideCatalogSchema.safeParse(await response.json());
       if (!result.success) throw new Error("Guide catalog has an invalid format.");

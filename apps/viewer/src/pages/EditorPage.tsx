@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { parseGuideJson, parseGuideYaml, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
-import { getLocalGuide, saveLocalGuide } from "../library";
+import { getLocalGuide } from "../library";
+import { guideResourceUrl } from "../catalog";
 import { deleteGuide } from "../guide-admin";
+import { persistGuide } from "../repo";
+import { setViewerNotice } from "../runtime";
 
 const NEW_GUIDE: Guide = {
   id: "NEW-GUIDE",
@@ -45,7 +48,7 @@ export default function EditorPage() {
       return;
     }
     setBusy(true);
-    fetch(`/guides/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`)
+    fetch(guideResourceUrl(release, guideId))
       .then(async (response) => {
         if (!response.ok) throw new Error("Guide not found in the static catalog.");
         const result = parseGuideJson(await response.text());
@@ -87,11 +90,14 @@ export default function EditorPage() {
     });
   }
 
-  function save() {
+  async function save() {
     const guide = parseEditorText();
     if (!guide) return;
-    saveLocalGuide(guide);
+    const result = await persistGuide(guide);
     navigate(`/g/${encodeURIComponent(guide.release)}/${encodeURIComponent(guide.id)}`);
+    // The guide page does not render this page's local notice, so expose the
+    // save message on the global viewer notice bar.
+    setViewerNotice(result.notice);
   }
 
   function download() {

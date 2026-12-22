@@ -8,6 +8,7 @@ import {
   type GuideValidationIssue,
 } from "@4lothru/guide-schema";
 import { healthDetail, healthKey, loadGuideHealth, type GuideHealth } from "../health";
+import { guideResourceUrl } from "../catalog";
 import { GuideHealthBadge, GuideStatusBadge } from "../components/GuideBadges";
 import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
@@ -94,7 +95,7 @@ export default function GuidePage() {
 
       let response: Response;
       try {
-        response = await fetch(`/guides/releases/${encodeURIComponent(release)}/${encodeURIComponent(guideId)}.json`);
+        response = await fetch(guideResourceUrl(release, guideId));
       } catch {
         if (!cancelled) setState("network-error");
         return;
