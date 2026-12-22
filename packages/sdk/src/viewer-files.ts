@@ -25,6 +25,7 @@ const DB_NAME = "4lothru-files";
 const DB_VERSION = 1;
 const STORE_NAME = "handles";
 const REPO_KEY = "repo-releases";
+const REPO_ROOT_KEY = "repo-root";
 const memoryHandles = new Map<string, DirectoryHandleLike>();
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -61,30 +62,30 @@ export function resetRepoFolderMemory(): void {
   memoryHandles.clear();
 }
 
-export async function loadRepoFolderHandle(): Promise<DirectoryHandleLike | null> {
+async function loadHandle(key: string): Promise<DirectoryHandleLike | null> {
   const db = await openDatabase();
-  if (!db) return memoryHandles.get(REPO_KEY) ?? null;
+  if (!db) return memoryHandles.get(key) ?? null;
   try {
     return await new Promise<DirectoryHandleLike | null>((resolve) => {
       const tx = db.transaction(STORE_NAME, "readonly");
-      const request = tx.objectStore(STORE_NAME).get(REPO_KEY);
+      const request = tx.objectStore(STORE_NAME).get(key);
       request.onsuccess = () =>
-        resolve((request.result as DirectoryHandleLike | undefined) ?? memoryHandles.get(REPO_KEY) ?? null);
-      request.onerror = () => resolve(memoryHandles.get(REPO_KEY) ?? null);
+        resolve((request.result as DirectoryHandleLike | undefined) ?? memoryHandles.get(key) ?? null);
+      request.onerror = () => resolve(memoryHandles.get(key) ?? null);
     });
   } catch {
-    return memoryHandles.get(REPO_KEY) ?? null;
+    return memoryHandles.get(key) ?? null;
   }
 }
 
-export async function saveRepoFolderHandle(handle: DirectoryHandleLike): Promise<void> {
-  memoryHandles.set(REPO_KEY, handle);
+async function saveHandle(key: string, handle: DirectoryHandleLike): Promise<void> {
+  memoryHandles.set(key, handle);
   const db = await openDatabase();
   if (!db) return;
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).put(handle, REPO_KEY);
+      tx.objectStore(STORE_NAME).put(handle, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -94,14 +95,14 @@ export async function saveRepoFolderHandle(handle: DirectoryHandleLike): Promise
   }
 }
 
-export async function clearRepoFolderHandle(): Promise<void> {
-  memoryHandles.delete(REPO_KEY);
+async function clearHandle(key: string): Promise<void> {
+  memoryHandles.delete(key);
   const db = await openDatabase();
   if (!db) return;
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(REPO_KEY);
+      tx.objectStore(STORE_NAME).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -109,6 +110,30 @@ export async function clearRepoFolderHandle(): Promise<void> {
   } catch {
     // Ignore.
   }
+}
+
+export async function loadRepoFolderHandle(): Promise<DirectoryHandleLike | null> {
+  return loadHandle(REPO_KEY);
+}
+
+export async function saveRepoFolderHandle(handle: DirectoryHandleLike): Promise<void> {
+  await saveHandle(REPO_KEY, handle);
+}
+
+export async function clearRepoFolderHandle(): Promise<void> {
+  await clearHandle(REPO_KEY);
+}
+
+export async function loadRepoRootHandle(): Promise<DirectoryHandleLike | null> {
+  return loadHandle(REPO_ROOT_KEY);
+}
+
+export async function saveRepoRootHandle(handle: DirectoryHandleLike): Promise<void> {
+  await saveHandle(REPO_ROOT_KEY, handle);
+}
+
+export async function clearRepoRootHandle(): Promise<void> {
+  await clearHandle(REPO_ROOT_KEY);
 }
 
 /** Accepts a project root, `guides/`, or `guides/releases/` folder and returns the releases folder handle. */
@@ -132,7 +157,19 @@ export async function resolveRepoReleasesHandle(
   }
 }
 
-export async function pickRepoFolder(): Promise<DirectoryHandleLike> {
+export interface RepoFolderHandles {
+  releases: DirectoryHandleLike;
+  /** Project-root handle when the selected folder gives access to it. */
+  root: DirectoryHandleLike | null;
+}
+
+export async function resolveRepoFolderHandles(selected: DirectoryHandleLike): Promise<RepoFolderHandles> {
+  const releases = await resolveRepoReleasesHandle(selected);
+  const root = selected.name === "releases" || selected.name === "guides" ? null : selected;
+  return { releases, root };
+}
+
+export async function pickRepoFolderSelection(): Promise<RepoFolderHandles> {
   const picker = (window as unknown as WindowWithDirectoryPicker).showDirectoryPicker;
   if (!picker) {
     throw new Error(
@@ -140,7 +177,11 @@ export async function pickRepoFolder(): Promise<DirectoryHandleLike> {
     );
   }
   const selected = await picker({ id: "4lothru-guides", mode: "readwrite" });
-  return resolveRepoReleasesHandle(selected);
+  return resolveRepoFolderHandles(selected);
+}
+
+export async function pickRepoFolder(): Promise<DirectoryHandleLike> {
+  return (await pickRepoFolderSelection()).releases;
 }
 
 export const DEFAULT_REPO_API_URL = "http://localhost:4317";
@@ -270,4 +311,78 @@ export async function removeReleaseFolder(
 ): Promise<void> {
   if (!releasesHandle.removeEntry) return;
   await releasesHandle.removeEntry(release, { recursive: true }).catch(() => undefined);
+}
+
+export function evidenceRepoPath(evidence: { release: string; guideId: string; id: string }): string {
+  return `evidence/${evidence.release}/${evidence.guideId}/${evidence.id}.json`;
+}
+
+function isSafeSegment(value: string): boolean {
+  return value.length > 0 && value !== "." && value !== ".." && !/[\\/\0]/.test(value);
+}
+
+export async function writeEvidenceRunJson(
+  root: DirectoryHandleLike,
+  run: { release: string; guideId: string; id: string; [key: string]: unknown },
+): Promise<string> {
+  if (!isSafeSegment(run.release) || !isSafeSegment(run.guideId) || !isSafeSegment(run.id)) {
+    throw new Error("Evidence contains an invalid release, guide id, or run id.");
+  }
+  const evidenceRoot = await root.getDirectoryHandle("evidence", { create: true });
+  const releaseDir = await evidenceRoot.getDirectoryHandle(run.release, { create: true });
+  const guideDir = await releaseDir.getDirectoryHandle(run.guideId, { create: true });
+  const file = await guideDir.getFileHandle(`${run.id}.json`, { create: true });
+  const writable = await file.createWritable();
+  await writable.write(`${JSON.stringify(run, null, 2)}\n`);
+  await writable.close();
+  return evidenceRepoPath(run);
+}
+
+export async function removeEvidenceRunJson(
+  root: DirectoryHandleLike,
+  run: { release: string; guideId: string; id: string },
+): Promise<void> {
+  if (!isSafeSegment(run.release) || !isSafeSegment(run.guideId) || !isSafeSegment(run.id)) return;
+  try {
+    const evidenceRoot = await root.getDirectoryHandle("evidence", { create: false });
+    const releaseDir = await evidenceRoot.getDirectoryHandle(run.release, { create: false });
+    const guideDir = await releaseDir.getDirectoryHandle(run.guideId, { create: false });
+    if (guideDir.removeEntry) await guideDir.removeEntry(`${run.id}.json`).catch(() => undefined);
+  } catch {
+    // Evidence file or folder not present.
+  }
+}
+
+export async function saveEvidenceRunToApi(
+  apiBaseUrl: string,
+  run: { release: string; guideId: string; id: string; [key: string]: unknown },
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/__4lothru/evidence`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run }),
+    });
+  } catch {
+    throw new Error("Could not reach the local 4lothru API. Keep `npx 4lothru api` running.");
+  }
+  if (!response.ok) throw await apiError(response);
+  try {
+    const body = (await response.json()) as { path?: unknown };
+    if (typeof body.path === "string" && body.path) return body.path;
+  } catch {
+    // Use the deterministic path.
+  }
+  return evidenceRepoPath(run);
+}
+
+export async function removeEvidenceRunFromApi(
+  apiBaseUrl: string,
+  run: { release: string; guideId: string; id: string },
+): Promise<void> {
+  await fetch(
+    `${apiBaseUrl}/__4lothru/evidence/${encodeURIComponent(run.release)}/${encodeURIComponent(run.guideId)}/${encodeURIComponent(run.id)}`,
+    { method: "DELETE" },
+  ).catch(() => undefined);
 }

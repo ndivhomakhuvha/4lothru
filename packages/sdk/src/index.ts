@@ -150,7 +150,7 @@ function showStandaloneError(title: string, message: string, detail?: string): v
  */
 async function init(options: TrailInitOptions = {}): Promise<TrailHandle | null> {
   if (isViewerRoute(window.location.pathname, options.viewerPath)) {
-    mountViewer({ guideBaseUrl: options.guideBaseUrl });
+    mountViewer({ guideBaseUrl: options.guideBaseUrl, viewerPath: options.viewerPath });
     return null;
   }
 

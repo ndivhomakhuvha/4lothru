@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { EvidenceRunSchema } from "@4lothru/guide-schema";
 import { saveEvidenceRun } from "./evidence";
 import { shareEvidenceRun } from "./shared-evidence";
-import { subscribeViewerNotice } from "./runtime";
+import { getViewerRuntime, markViewerReady, setViewerNotice, subscribeViewerNotice } from "./runtime";
+import { initializeRepoConnection, persistEvidenceRun } from "./repo";
 import HomePage from "./pages/HomePage";
 import GuidePage from "./pages/GuidePage";
 import ReleasePage from "./pages/ReleasePage";
@@ -42,6 +43,13 @@ function ViewerNotice() {
 }
 
 export function ViewerShell() {
+  const location = useLocation();
+
+  useEffect(() => {
+    void initializeRepoConnection();
+    if (location.pathname !== "/") markViewerReady();
+  }, []);
+
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       const data = event.data as { type?: unknown; run?: unknown } | null;
@@ -58,6 +66,9 @@ export function ViewerShell() {
         // another browser without the original browser's IndexedDB.
         if (parsed.data.status !== "running") {
           await shareEvidenceRun(parsed.data).catch(() => undefined);
+          const persisted = await persistEvidenceRun(parsed.data);
+          if (persisted.writtenPath) setViewerNotice(persisted.notice);
+          else if (persisted.notice && getViewerRuntime().embedded) setViewerNotice(persisted.notice);
         }
         window.dispatchEvent(new Event("4lothru:evidence-updated"));
       });

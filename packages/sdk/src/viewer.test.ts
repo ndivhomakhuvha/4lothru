@@ -97,9 +97,10 @@ afterEach(() => {
 });
 
 describe("isViewerRoute", () => {
-  it("matches /4lothru with or without a trailing slash", () => {
+  it("matches /4lothru with or without a trailing slash and nested viewer routes", () => {
     expect(isViewerRoute("/4lothru")).toBe(true);
     expect(isViewerRoute("/4lothru/")).toBe(true);
+    expect(isViewerRoute("/4lothru/g/2026.08.26/PAY-1245/evidence")).toBe(true);
     expect(isViewerRoute("/payments/new")).toBe(false);
   });
 
@@ -152,6 +153,22 @@ describe("mountViewer", () => {
     handle.destroy();
     expect(document.getElementById("trail-viewer-root")).toBeNull();
     expect(document.head.querySelector("#trail-viewer-embedded-styles")).toBeNull();
+  });
+
+  it("mounts a deep-linked viewer route inside the host path", async () => {
+    window.history.replaceState({}, "", "/4lothru/g/2026.08.26/PAY-1245/evidence?run=missing");
+    mockCatalogResponse();
+    const handle = mountViewer({});
+    try {
+      await handle.ready;
+      await waitFor(() => {
+        expect(document.querySelector(".evidence-page")).not.toBeNull();
+        expect(document.body.textContent).toContain("Test evidence");
+      });
+    } finally {
+      handle.destroy();
+      window.history.replaceState({}, "", "/");
+    }
   });
 
   it("uses a custom guide base URL", async () => {

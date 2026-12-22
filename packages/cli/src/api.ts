@@ -10,7 +10,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { parseGuideYaml, type GuideValidationIssue } from "@4lothru/guide-schema";
+import {
+  EvidenceRunSchema,
+  parseGuideYaml,
+  type EvidenceRun,
+  type GuideValidationIssue,
+} from "@4lothru/guide-schema";
 
 export interface ApiServerOptions {
   cwd?: string;
@@ -52,22 +57,38 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, maxBytes = 5 * 1024 * 1024): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
     total += buffer.length;
-    if (total > 5 * 1024 * 1024) throw new Error("Request body is too large.");
+    if (total > maxBytes) throw new Error("Request body is too large.");
     chunks.push(buffer);
   }
   const text = Buffer.concat(chunks).toString("utf8");
   return text ? JSON.parse(text) : {};
 }
 
+const MAX_EVIDENCE_BYTES = 100 * 1024 * 1024;
+
+function evidenceRunPath(release: string, guideId: string, runId: string): string {
+  return `evidence/${release}/${guideId}/${runId}.json`;
+}
+
+function evidenceFile(cwd: string, release: string, guideId: string, runId: string): string | null {
+  if (!isSafeSegment(release) || !isSafeSegment(guideId) || !isSafeSegment(runId)) return null;
+  const root = path.resolve(cwd, "evidence");
+  const file = path.resolve(root, release, guideId, `${runId}.json`);
+  const relative = path.relative(root, file);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return file;
+}
+
 export async function startApiServer(options: ApiServerOptions = {}): Promise<ApiServerHandle> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const guidesRoot = path.join(cwd, "guides", "releases");
+  const evidenceRoot = path.join(cwd, "evidence");
   const port = options.port ?? 4317;
   const host = options.host ?? "127.0.0.1";
 
@@ -87,6 +108,7 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
         sendJson(res, 200, {
           ok: true,
           guidesRoot: path.relative(cwd, guidesRoot) || "guides/releases",
+          evidenceRoot: path.relative(cwd, evidenceRoot) || "evidence",
         });
         return;
       }
@@ -198,6 +220,52 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
           });
           return;
         }
+      }
+
+      if (
+        (method === "PUT" || method === "POST") &&
+        (pathname === "/__4lothru/evidence" || pathname === "/__4lothru/shared-evidence")
+      ) {
+        const body = (await readBody(req, MAX_EVIDENCE_BYTES)) as { run?: unknown } | null;
+        const candidate =
+          body && typeof body === "object" && "run" in body ? body.run : body;
+        const parsed = EvidenceRunSchema.safeParse(candidate);
+        if (!parsed.success) {
+          sendJson(res, 400, { error: "Invalid evidence run.", issues: parsed.error.issues });
+          return;
+        }
+        const run = parsed.data;
+        const file = evidenceFile(cwd, run.release, run.guideId, run.id);
+        if (!file) {
+          sendJson(res, 400, { error: "Evidence contains an invalid release, guide id, or run id." });
+          return;
+        }
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`);
+        sendJson(res, 200, {
+          id: run.id,
+          release: run.release,
+          guideId: run.guideId,
+          path: evidenceRunPath(run.release, run.guideId, run.id),
+          url: `/shared-evidence/${encodeURIComponent(run.release)}/${encodeURIComponent(run.guideId)}/${encodeURIComponent(run.id)}`,
+        });
+        return;
+      }
+
+      const evidenceDeleteMatch =
+        method === "DELETE" ? /^\/__4lothru\/evidence\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(pathname) : null;
+      if (evidenceDeleteMatch) {
+        const release = decodeSegment(evidenceDeleteMatch[1] ?? "");
+        const guideId = decodeSegment(evidenceDeleteMatch[2] ?? "");
+        const runId = decodeSegment(evidenceDeleteMatch[3] ?? "");
+        const file = release && guideId && runId ? evidenceFile(cwd, release, guideId, runId) : null;
+        if (!file || !existsSync(file)) {
+          sendJson(res, 404, { error: "Evidence run not found." });
+          return;
+        }
+        unlinkSync(file);
+        sendJson(res, 200, { deleted: true, release, guideId, runId });
+        return;
       }
 
       const guideDeleteMatch =

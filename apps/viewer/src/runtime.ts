@@ -6,11 +6,14 @@ export interface ViewerRuntimeConfig {
    */
   embedded: boolean;
   guideBaseUrl: string;
+  /** Path prefix where the embedded viewer is mounted (for example `/4lothru`). */
+  viewerBasePath: string;
 }
 
 const DEFAULT_RUNTIME: ViewerRuntimeConfig = {
   embedded: false,
   guideBaseUrl: "/guides",
+  viewerBasePath: "",
 };
 
 let runtime: ViewerRuntimeConfig = { ...DEFAULT_RUNTIME };
@@ -42,6 +45,12 @@ export function guideResourceUrl(release: string, guideId: string): string {
 
 export function catalogUrl(): string {
   return `${normalizeGuideBaseUrl(runtime.guideBaseUrl)}/index.json`;
+}
+
+/** Base URL the guide popup should return to after exit. */
+export function viewerBaseUrl(): string {
+  const prefix = runtime.viewerBasePath.replace(/\/+$/, "");
+  return `${window.location.origin}${prefix}`;
 }
 
 export function setViewerNotice(message: string): void {
