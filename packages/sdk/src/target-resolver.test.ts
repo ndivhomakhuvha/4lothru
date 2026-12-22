@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveTarget } from "./target-resolver.js";
+import { isPlausibleHealedTarget, resolveTarget } from "./target-resolver.js";
 
 describe("resolveTarget", () => {
   beforeEach(() => {
@@ -80,6 +80,53 @@ describe("resolveTarget", () => {
     );
     expect(result.element?.textContent).toBe("Submit payment");
     expect(result.healed).toBe(true);
+  });
+
+  it("does not heal to an unrelated header button while the target is missing", () => {
+    document.body.innerHTML = `
+      <header><button class="profile" aria-label="Open profile menu">Account</button></header>
+      <main><p>Loading farms…</p></main>
+    `;
+    const result = resolveTarget(
+      {
+        role: "button",
+        name: "Open farm",
+        fingerprint: {
+          tag: "button",
+          role: "button",
+          text: "Open farm",
+          path: "section > div > article:nth-of-type(1) > browz-button > button",
+        },
+      },
+      { action: "click" },
+    );
+    expect(result.element).toBeNull();
+    expect(result.healed).toBe(false);
+  });
+
+  it("heals to the matching control once it is rendered", () => {
+    document.body.innerHTML = `
+      <header><button class="profile" aria-label="Open profile menu">Account</button></header>
+      <main><browz-button><button type="button">Open farm</button></browz-button></main>
+    `;
+    const result = resolveTarget(
+      {
+        role: "button",
+        name: "Open farm",
+        fingerprint: { tag: "button", role: "button", text: "Open farm" },
+      },
+      { action: "click" },
+    );
+    expect(result.element?.textContent).toBe("Open farm");
+    expect(result.healed).toBe(false);
+  });
+
+  it("rejects stale learned targets that point at a different control", () => {
+    const original = { role: "button", name: "Open farm" };
+    const stale = { role: "button", name: "Open profile menu" };
+    const renamed = { role: "button", name: "View farm" };
+    expect(isPlausibleHealedTarget(original, stale)).toBe(false);
+    expect(isPlausibleHealedTarget(original, renamed)).toBe(true);
   });
 
   it("still reports a missing element when nothing is similar", () => {

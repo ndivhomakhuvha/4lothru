@@ -43,6 +43,7 @@ const CANDIDATE_SELECTOR =
   'button, a[href], input, select, textarea, [role], [data-testid], h1, h2, h3, h4, h5, h6, p, span, div, li, td, label';
 
 const HEAL_THRESHOLD = 0.48;
+const MIN_PRIMARY_SIMILARITY = 0.45;
 
 function normalize(text: string | null | undefined): string {
   return (text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -427,6 +428,73 @@ function targetForElement(el: HTMLElement): Target {
   return { selector: candidate.tag, fingerprint };
 }
 
+function primarySimilarity(target: Target, candidate: Candidate): number | null {
+  if (target.testId) {
+    return textSimilarity(target.testId, candidate.testId || candidate.id || candidate.nameAttr);
+  }
+  if (target.label) {
+    return Math.max(
+      textSimilarity(target.label, candidate.labelText),
+      textSimilarity(target.label, candidate.ariaLabel),
+      textSimilarity(target.label, candidate.placeholder),
+    );
+  }
+  if (target.role && target.name) {
+    return Math.max(
+      textSimilarity(target.name, candidate.ariaLabel),
+      textSimilarity(target.name, candidate.text),
+      textSimilarity(target.name, candidate.labelText),
+      textSimilarity(target.name, candidate.placeholder),
+      textSimilarity(target.name, candidate.nameAttr),
+    );
+  }
+  if (target.text) {
+    return Math.max(
+      textSimilarity(target.text, candidate.text),
+      textSimilarity(target.text, candidate.ariaLabel),
+      textSimilarity(target.text, candidate.labelText),
+      textSimilarity(target.text, candidate.placeholder),
+    );
+  }
+  return null;
+}
+
+/**
+ * Guards the fuzzy self-healing pass against unrelated controls that merely
+ * share generic markup (for example another `<button>` in the page header).
+ * Generic tag/role/path overlap alone must not be enough to hijack a step
+ * while the real target is still loading.
+ */
+function passesPrimaryMatchGate(target: Target, candidate: Candidate): boolean {
+  const similarity = primarySimilarity(target, candidate);
+  return similarity === null || similarity >= MIN_PRIMARY_SIMILARITY;
+}
+
+function primaryIdentity(target: Target): string | null {
+  if (target.testId) return target.testId;
+  if (target.label) return target.label;
+  if (target.role && target.name) return target.name;
+  if (target.text) return target.text;
+  return null;
+}
+
+function learnedIdentity(learned: Target): string | null {
+  return learned.name ?? learned.text ?? learned.label ?? learned.testId ?? null;
+}
+
+/**
+ * Returns false when a previously learned/healed target no longer resembles
+ * the guide's declared target (for example, a stale self-heal that was saved
+ * against an unrelated header button during a slow page load).
+ */
+export function isPlausibleHealedTarget(original: Target, learned: Target): boolean {
+  const expected = primaryIdentity(original);
+  if (!expected) return true;
+  const actual = learnedIdentity(learned);
+  if (!actual) return false;
+  return textSimilarity(expected, actual) >= MIN_PRIMARY_SIMILARITY;
+}
+
 function healTarget(
   target: Target,
   options: ResolveOptions,
@@ -446,6 +514,7 @@ function healTarget(
   let secondScore = 0;
 
   for (const candidate of candidates) {
+    if (!passesPrimaryMatchGate(target, candidate)) continue;
     const score = scoreCandidate(target, candidate, options.action);
     if (!best || score > best.score) {
       if (best) secondScore = best.score;
