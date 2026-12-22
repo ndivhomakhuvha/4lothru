@@ -19,6 +19,7 @@ import EditorPage from "./pages/EditorPage";
 import EvidencePage from "./pages/EvidencePage";
 import SharedEvidencePage from "./pages/SharedEvidencePage";
 import RecordPage from "./pages/RecordPage";
+import LicensePage from "./pages/LicensePage";
 
 function LocalOnly({ children }: { children: ReactNode }) {
   if (canAuthorLocally()) return <>{children}</>;
@@ -45,6 +46,7 @@ function ViewerRoutes() {
       <Route path="/shared-evidence/:release/:guideId" element={<SharedEvidencePage />} />
       <Route path="/shared-evidence/:release/:guideId/:runId" element={<SharedEvidencePage />} />
       <Route path="/s/:shortId" element={<SharedEvidencePage />} />
+      <Route path="/license" element={<LicensePage />} />
       <Route path="/record" element={<LocalOnly><RecordPage /></LocalOnly>} />
       <Route path="/editor" element={<LocalOnly><EditorPage /></LocalOnly>} />
       <Route path="/editor/:release/:guideId" element={<LocalOnly><EditorPage /></LocalOnly>} />

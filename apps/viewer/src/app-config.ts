@@ -3,6 +3,8 @@ export interface ViewerAppConfig {
   baseUrl: string;
   /** Optional remote service implementing the `/__4lothru/short-links` endpoints. */
   shortLinkApiBaseUrl: string | null;
+  /** Optional remote service implementing the `/license/*` checkout endpoints. */
+  licenseApiBaseUrl: string | null;
 }
 
 /**
@@ -13,6 +15,7 @@ export const DEFAULT_VIEWER_APP_CONFIG: ViewerAppConfig = {
   application: "demo-bank",
   baseUrl: "http://localhost:3001/payments/new",
   shortLinkApiBaseUrl: null,
+  licenseApiBaseUrl: null,
 };
 
 let configPromise: Promise<ViewerAppConfig> | null = null;
@@ -32,6 +35,7 @@ export function normalizeViewerAppConfig(raw: unknown): ViewerAppConfig {
     application: nonEmptyString(value.application) ?? DEFAULT_VIEWER_APP_CONFIG.application,
     baseUrl: nonEmptyString(value.baseUrl) ?? DEFAULT_VIEWER_APP_CONFIG.baseUrl,
     shortLinkApiBaseUrl: normalizeApiBaseUrl(value.shortLinkApiBaseUrl),
+    licenseApiBaseUrl: normalizeApiBaseUrl(value.licenseApiBaseUrl),
   };
 }
 
