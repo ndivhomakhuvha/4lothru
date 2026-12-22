@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.14.0
+
+### Minor Changes
+
+- 0ed9c02: Group guides into features between releases and scenarios, so one feature can contain multiple guide scenarios.
+
 ## 0.13.0
 
 ### Minor Changes
