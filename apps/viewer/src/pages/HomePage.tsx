@@ -152,6 +152,9 @@ export default function HomePage() {
           <Link className="btn btn-secondary" to="/evidence">
             Evidence
           </Link>
+          <Link className="btn btn-secondary" to="/license">
+            License
+          </Link>
           {canAuthor ? (
             <button
               type="button"
