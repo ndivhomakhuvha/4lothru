@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EvidenceRun } from "@4lothru/guide-schema";
+import { resetViewerAppConfigCache } from "./app-config";
 import { resetRepoConnectionState } from "./repo";
 import { configureViewerRuntime, resetViewerRuntime } from "./runtime";
 import {
@@ -22,6 +23,7 @@ const run: EvidenceRun = {
 afterEach(() => {
   resetRepoConnectionState();
   resetViewerRuntime();
+  resetViewerAppConfigCache();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -100,6 +102,41 @@ describe("shared evidence with local 4lothru API", () => {
     const route = await shareEvidenceRun(run);
     expect(route).toBe("/s/AbCd1234");
     expect(await loadShortLinkRuns("AbCd1234")).toEqual([run]);
+  });
+
+  it("uses a configured remote short-link API in deployed environments", async () => {
+    configureViewerRuntime({ embedded: true });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/4lothru.config.json") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            application: "browz",
+            baseUrl: "https://browz.co.za",
+            shortLinkApiBaseUrl: "https://api.browz.co.za/",
+          }),
+        };
+      }
+      if (url === "http://localhost:4317/__4lothru/health") throw new Error("offline");
+      if (url === "https://api.browz.co.za/__4lothru/short-links" && init?.method === "POST") {
+        return { ok: true, status: 201, json: async () => ({ id: "Remote12", url: "/s/Remote12" }) };
+      }
+      if (url === "https://api.browz.co.za/__4lothru/short-links/Remote12") {
+        return { ok: true, status: 200, json: async () => ({ id: "Remote12", runs: [run] }) };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const route = await shareEvidenceRun(run);
+    expect(route).toBe("/s/Remote12");
+    expect(await loadShortLinkRuns("Remote12")).toEqual([run]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.browz.co.za/__4lothru/short-links",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("steps down screenshot previews until the self-contained link fits the compact budget", async () => {

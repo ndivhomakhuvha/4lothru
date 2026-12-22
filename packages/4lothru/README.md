@@ -198,7 +198,7 @@ Everything works from the app's own origin with browser-local storage; no separa
 npx 4lothru dev -- npm run dev
 ```
 
-`Trail.init()` and the built-in viewer detect the local service automatically, create short evidence links such as `/4lothru/s/<id>`, and fall back to compact self-contained links when it is not running. The service stores short links under `.4lothru/short-links/`. You can also start just the service in another terminal:
+`Trail.init()` and the built-in viewer detect the local service automatically, create short evidence links such as `/4lothru/s/<id>`, and fall back to compact self-contained links when it is not running. The service stores short links under `.4lothru/short-links/`. For deployed apps, set `shortLinkApiBaseUrl` in `4lothru.config.json` to a service that implements `POST /__4lothru/short-links` and `GET /__4lothru/short-links/<id>`. You can also start just the local service in another terminal:
 
 ```bash
 npx 4lothru api
