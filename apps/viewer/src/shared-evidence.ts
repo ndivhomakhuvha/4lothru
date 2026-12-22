@@ -1,4 +1,5 @@
 import { EvidenceRunSchema, type EvidenceRun } from "@4lothru/guide-schema";
+import { loadViewerAppConfig } from "./app-config";
 import { getViewerRuntime } from "./runtime";
 import { getEvidenceApiBaseUrl } from "./repo";
 import { removeEvidenceRunFromApi, saveEvidenceRunToApi } from "./repo-files";
@@ -280,6 +281,15 @@ async function encodeEvidenceShareRoute(runs: EvidenceRun[], route: string): Pro
   return `${route}#evidence=${payload}`;
 }
 
+async function configuredShortLinkApiBaseUrl(): Promise<string | null> {
+  if (!getViewerRuntime().embedded) return null;
+  try {
+    return (await loadViewerAppConfig()).shortLinkApiBaseUrl;
+  } catch {
+    return null;
+  }
+}
+
 async function createShortEvidenceLink(apiBase: string, runs: EvidenceRun[]): Promise<string | null> {
   try {
     const response = await fetch(`${apiBase}/__4lothru/short-links`, {
@@ -314,25 +324,30 @@ export async function shareEvidenceLink(runs: EvidenceRun[], targetRoute: string
       const shortRoute = await createShortEvidenceLink(apiBase, runs);
       if (shortRoute) return shortRoute;
     }
+    const configuredApiBase = await configuredShortLinkApiBaseUrl();
+    if (configuredApiBase && configuredApiBase !== apiBase) {
+      const shortRoute = await createShortEvidenceLink(configuredApiBase, runs);
+      if (shortRoute) return shortRoute;
+    }
     return encodeEvidenceShareRoute(runs, targetRoute);
   }
   await shareEvidenceRuns(runs);
   return targetRoute;
 }
 
-/** Loads runs stored by the local 4lothru short-link server. */
+/** Loads runs stored by the local or configured remote short-link service. */
 export async function loadShortLinkRuns(shortId: string): Promise<EvidenceRun[]> {
-  const apiBase = await getEvidenceApiBaseUrl();
+  const apiBase = (await getEvidenceApiBaseUrl()) ?? (await configuredShortLinkApiBaseUrl());
   if (!apiBase) {
     throw new Error(
-      "The local 4lothru short-link server is not running. Start your app with `4lothru dev` (or run `npx 4lothru api`) and reload this link.",
+      "The 4lothru short-link service is not available. Start your app with `4lothru dev` (or run `npx 4lothru api`) for local short links, or configure shortLinkApiBaseUrl in 4lothru.config.json, and reload this link.",
     );
   }
   let response: Response;
   try {
     response = await fetch(`${apiBase}/__4lothru/short-links/${encodeURIComponent(shortId)}`);
   } catch {
-    throw new Error("Could not reach the local 4lothru short-link server. Keep it running and reload this link.");
+    throw new Error("Could not reach the 4lothru short-link service. Keep it running and reload this link.");
   }
   if (response.status === 404) {
     throw new Error("This short evidence link was not found. It may have been removed from the local short-link server.");
