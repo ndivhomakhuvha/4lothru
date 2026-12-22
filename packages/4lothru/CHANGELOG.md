@@ -1,5 +1,11 @@
 # 4lothru
 
+## 0.12.2
+
+### Patch Changes
+
+- 8aa6263: Shrink self-contained evidence share links further by stepping down to smaller WebP previews until the encoded payload fits within a 5,000-character budget.
+
 ## 0.12.1
 
 ### Patch Changes
