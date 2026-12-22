@@ -70,4 +70,42 @@ describe("local file API", () => {
     expect(removeRelease.status).toBe(200);
     expect(existsSync(path.join(cwd, "guides", "releases", "2099.02.02"))).toBe(false);
   });
+
+  it("writes and deletes evidence JSON in evidence/<release>/<guideId>/<runId>.json", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "4lothru-api-"));
+    tempDirectories.push(cwd);
+    const server = await startApiServer({ cwd, port: 0 });
+    servers.push(server);
+
+    const run = {
+      id: "run-api-1",
+      guideId: "GUIDE-1",
+      release: "2099.01.01",
+      title: "Recorded guide",
+      status: "passed",
+      startedAt: "2099-01-01T00:00:00.000Z",
+      steps: [],
+    };
+
+    const saved = await fetch(`${server.url}/__4lothru/evidence`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      path: "evidence/2099.01.01/GUIDE-1/run-api-1.json",
+      release: "2099.01.01",
+      guideId: "GUIDE-1",
+      id: "run-api-1",
+    });
+    const file = path.join(cwd, "evidence", "2099.01.01", "GUIDE-1", "run-api-1.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ id: "run-api-1", status: "passed" });
+
+    const removed = await fetch(`${server.url}/__4lothru/evidence/2099.01.01/GUIDE-1/run-api-1`, {
+      method: "DELETE",
+    });
+    expect(removed.status).toBe(200);
+    expect(existsSync(file)).toBe(false);
+  });
 });

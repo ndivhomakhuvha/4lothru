@@ -14,9 +14,11 @@ import TicketEditor from "../components/TicketEditor";
 import { loadSettings } from "../settings";
 import { getLocalGuide, guideDataUrl, loadTicketLink } from "../library";
 import { deleteGuide } from "../guide-admin";
+import { viewerBaseUrl } from "../runtime";
 import { listEvidenceRuns, mergeEvidenceRuns } from "../evidence";
 import { loadSharedEvidenceRuns, shareEvidenceRuns } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
+import { syncEvidenceRunsToRepo } from "../repo";
 
 type LoadState = "loading" | "found" | "not-found" | "network-error" | "server-error" | "invalid";
 
@@ -57,6 +59,7 @@ export default function GuidePage() {
         const sharedIds = new Set(shared.map((run) => run.id));
         const missing = local.filter((run) => run.status !== "running" && !sharedIds.has(run.id));
         if (missing.length > 0) await shareEvidenceRuns(missing).catch(() => undefined);
+        await syncEvidenceRunsToRepo(local).catch(() => undefined);
         if (!cancelled) setRuns(mergeEvidenceRuns(local, shared));
       });
     };
@@ -180,7 +183,7 @@ export default function GuidePage() {
     url.searchParams.set("trail", guide.id);
     url.searchParams.set("release", release);
     url.searchParams.set("evidence", "1");
-    url.searchParams.set("viewer", window.location.origin);
+    url.searchParams.set("viewer", viewerBaseUrl());
     if (loadSettings().recordingEnabled) url.searchParams.set("recording", "1");
     if (ticket?.url) url.searchParams.set("ticket", ticket.url);
 

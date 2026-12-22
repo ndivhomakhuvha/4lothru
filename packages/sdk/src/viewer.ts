@@ -2,6 +2,7 @@ import { mountEmbeddedViewer } from "../../../apps/viewer/src/embedded.js";
 
 export interface ViewerOptions {
   guideBaseUrl?: string;
+  viewerPath?: string | false;
 }
 
 export interface ViewerHandle {
@@ -22,7 +23,8 @@ export function isViewerRoute(pathname: string, viewerPath: string | false | und
   const expected = normalizeViewerPath(viewerPath);
   if (!expected) return false;
   const actual = pathname.replace(/\/+$/, "") || "/";
-  return actual === expected;
+  if (actual === expected) return true;
+  return expected !== "/" && actual.startsWith(`${expected}/`);
 }
 
 export function normalizeGuideBaseUrl(guideBaseUrl: string | undefined): string {
@@ -67,8 +69,20 @@ export function mountViewer(options: ViewerOptions = {}): ViewerHandle {
     resolveReady = resolve;
   });
 
+  const resolvedViewerPath = normalizeViewerPath(options.viewerPath);
+  const viewerBasePath =
+    resolvedViewerPath && resolvedViewerPath !== "/" ? resolvedViewerPath : "";
+  const currentPath = window.location.pathname;
+  const initialPath =
+    viewerBasePath &&
+    (currentPath === viewerBasePath || currentPath.startsWith(`${viewerBasePath}/`))
+      ? `${currentPath.slice(viewerBasePath.length) || "/"}${window.location.search}${window.location.hash}`
+      : `/${window.location.search}${window.location.hash}`;
+
   const embedded = mountEmbeddedViewer(root, {
     guideBaseUrl: baseUrl,
+    viewerBasePath,
+    initialPath,
     onReady: () => resolveReady(),
   });
 

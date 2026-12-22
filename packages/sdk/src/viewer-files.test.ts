@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  evidenceRepoPath,
   guideRepoPath,
   removeGuideYaml,
   resetRepoFolderMemory,
+  resolveRepoFolderHandles,
   resolveRepoReleasesHandle,
+  writeEvidenceRunJson,
   writeGuideYaml,
   type DirectoryHandleLike,
   type FileHandleLike,
@@ -80,6 +83,32 @@ describe("viewer repo folder handling", () => {
 
     await removeGuideYaml(releases, "2099.01.01", "LOCAL-1");
     expect(releases.directories.get("2099.01.01")?.files.has("LOCAL-1.yaml")).toBe(false);
+  });
+
+  it("writes evidence JSON under evidence/<release>/<guideId>/<runId>.json", async () => {
+    const projectRoot = new FakeDirectory("browz");
+    const handles = await resolveRepoFolderHandles(projectRoot);
+    expect(handles.root).toBe(projectRoot);
+    expect(handles.releases.name).toBe("releases");
+
+    const run = {
+      id: "run-1",
+      release: "2099.01.01",
+      guideId: "GUIDE-1",
+      status: "passed",
+      startedAt: "2099-01-01T00:00:00.000Z",
+      steps: [],
+    };
+    const path = await writeEvidenceRunJson(handles.root!, run);
+    expect(path).toBe(evidenceRepoPath(run));
+    expect(path).toBe("evidence/2099.01.01/GUIDE-1/run-1.json");
+    expect(
+      projectRoot.directories
+        .get("evidence")
+        ?.directories.get("2099.01.01")
+        ?.directories.get("GUIDE-1")
+        ?.files.get("run-1.json")?.content,
+    ).toContain('"id": "run-1"');
   });
 
   it("resolves a selected project root or guides folder to guides/releases", async () => {

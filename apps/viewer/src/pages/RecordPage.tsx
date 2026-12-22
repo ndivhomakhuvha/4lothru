@@ -6,6 +6,7 @@ import { downloadFile } from "../evidence-report";
 import { loadGuideCatalog } from "../catalog";
 import { listCatalogReleases } from "../guide-admin";
 import { loadViewerAppConfig } from "../app-config";
+import { viewerBaseUrl } from "../runtime";
 
 interface RecordedTarget {
   testId?: string;
@@ -235,7 +236,7 @@ export default function RecordPage() {
     }
     if (readyFirst) recordUrl.searchParams.set("recordReady", "1");
     recordUrl.searchParams.set("recordStart", start.toString());
-    recordUrl.searchParams.set("viewer", window.location.origin);
+    recordUrl.searchParams.set("viewer", viewerBaseUrl());
 
     targetOriginRef.current = start.origin;
     const opened = window.open(recordUrl.toString(), "_blank");

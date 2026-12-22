@@ -20,6 +20,7 @@ import {
   sharedEvidenceRoute,
 } from "../shared-evidence";
 import { removeEvidenceRun, renameEvidenceRun } from "../run-actions";
+import { persistEvidenceRun, syncEvidenceRunsToRepo } from "../repo";
 
 function statusLabel(status: string): string {
   if (status === "passed") return "Passed";
@@ -49,6 +50,10 @@ export default function EvidencePage() {
     const sharedIds = new Set(shared.map((run) => run.id));
     const missing = local.filter((run) => run.status !== "running" && !sharedIds.has(run.id));
     if (missing.length > 0) await shareEvidenceRuns(missing).catch(() => undefined);
+    const written = await syncEvidenceRunsToRepo(local);
+    if (written.length > 0) {
+      setNotice(`Saved ${written.length} evidence run(s) to ${written[0]}.`);
+    }
     const loaded = mergeEvidenceRuns(local, shared);
     setRuns(loaded);
     const storedTicket = release && guideId ? loadTicketLink(release, guideId) : null;
@@ -192,6 +197,7 @@ export default function EvidencePage() {
     const updated = runs.map((run) => ({ ...run, ticket: next ?? undefined }));
     await Promise.all(updated.map((run) => saveEvidenceRun(run)));
     await shareEvidenceRuns(updated).catch(() => undefined);
+    await Promise.all(updated.map((run) => persistEvidenceRun(run, { force: true }).catch(() => undefined)));
     await load();
   }
 
@@ -207,6 +213,11 @@ export default function EvidencePage() {
           <p className="hint">
             {release && guideId ? `${release} / ${guideId}` : "Every guide run recorded in this browser"}
             {feature ? ` · feature: ${feature}` : ""}
+          </p>
+          <p className="hint">
+            Evidence files are written to <code>evidence/&lt;release&gt;/&lt;guideId&gt;/&lt;runId&gt;.json</code>{" "}
+            when a repo folder or the local <code>4lothru api</code> is connected; otherwise runs stay in this
+            browser&apos;s IndexedDB.
           </p>
         </div>
         <div className="evidence-actions">

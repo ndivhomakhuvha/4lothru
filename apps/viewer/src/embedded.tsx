@@ -14,6 +14,8 @@ const STYLE_ID = "trail-viewer-embedded-styles";
 
 export interface EmbeddedViewerOptions {
   guideBaseUrl?: string;
+  viewerBasePath?: string;
+  initialPath?: string;
   onReady?: () => void;
 }
 
@@ -97,6 +99,7 @@ export function mountEmbeddedViewer(
   configureViewerRuntime({
     embedded: true,
     guideBaseUrl: normalizeGuideBaseUrl(options.guideBaseUrl),
+    viewerBasePath: options.viewerBasePath ?? "",
   });
   setViewerReadyCallback(options.onReady ?? null);
   resetViewerAppConfigCache();
@@ -110,7 +113,7 @@ export function mountEmbeddedViewer(
 
   const root = createRoot(host);
   root.render(
-    <MemoryRouter initialEntries={["/"]}>
+    <MemoryRouter initialEntries={[options.initialPath || "/"]}>
       <ViewerShell />
     </MemoryRouter>,
   );
