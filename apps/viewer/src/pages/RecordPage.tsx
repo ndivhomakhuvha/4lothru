@@ -3,6 +3,9 @@ import { Link } from "react-router-dom";
 import { GuideSchema, stringifyGuideYaml, type Guide } from "@4lothru/guide-schema";
 import { persistGuide } from "../repo";
 import { downloadFile } from "../evidence-report";
+import { loadGuideCatalog } from "../catalog";
+import { listCatalogReleases } from "../guide-admin";
+import { loadViewerAppConfig } from "../app-config";
 
 interface RecordedTarget {
   testId?: string;
@@ -43,11 +46,14 @@ function targetSummary(target?: RecordedTarget): string {
 }
 
 export default function RecordPage() {
-  const [startUrl, setStartUrl] = useState("http://localhost:3001/payments/new");
+  const [startUrl, setStartUrl] = useState("");
   const [id, setId] = useState("RECORDED-GUIDE");
   const [title, setTitle] = useState("Recorded guide");
-  const [application, setApplication] = useState("demo-bank");
-  const [release, setRelease] = useState("2026.08.26");
+  const [application, setApplication] = useState("");
+  const [release, setRelease] = useState("");
+  const [releases, setReleases] = useState<string[]>([]);
+  const [loadingReleases, setLoadingReleases] = useState(true);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [feature, setFeature] = useState("Payments");
   const [ticketId, setTicketId] = useState("");
   const [ticketUrl, setTicketUrl] = useState("");
@@ -72,6 +78,45 @@ export default function RecordPage() {
   savedRef.current = saved;
   draftRef.current = draft;
   popupRef.current = popup;
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadViewerAppConfig().then((config) => {
+      if (cancelled) return;
+      setApplication(config.application);
+      setStartUrl(config.baseUrl);
+      setConfigLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadReleases = async () => {
+      const [guides, catalogReleases] = await Promise.all([
+        loadGuideCatalog().catch(() => []),
+        listCatalogReleases().catch(() => []),
+      ]);
+      if (cancelled) return;
+      const names = new Set<string>();
+      for (const name of catalogReleases) {
+        if (name.trim()) names.add(name.trim());
+      }
+      for (const guide of guides) {
+        if (guide.release.trim()) names.add(guide.release.trim());
+      }
+      const sorted = [...names].sort((a, b) => b.localeCompare(a));
+      setReleases(sorted);
+      setRelease((current) => (current && sorted.includes(current) ? current : sorted[0] ?? ""));
+      setLoadingReleases(false);
+    };
+    void loadReleases();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const saveRecording = useCallback((incoming: RecordingPayload) => {
     const signature = JSON.stringify(incoming);
@@ -164,8 +209,12 @@ export default function RecordPage() {
       setError("The application URL must start with http:// or https://.");
       return;
     }
-    if (!id.trim() || !title.trim() || !application.trim() || !release.trim()) {
-      setError("Guide id, title, application, and release are required.");
+    if (!id.trim() || !title.trim() || !application.trim()) {
+      setError("Guide id, title, and application are required.");
+      return;
+    }
+    if (releases.length === 0 || !release.trim()) {
+      setError("No releases are available yet. Create a release first, then record a guide.");
       return;
     }
 
@@ -270,6 +319,13 @@ export default function RecordPage() {
         </div>
       </header>
 
+      {!loadingReleases && releases.length === 0 ? (
+        <div className="notice notice-superseded">
+          No releases are available yet. <Link to="/">Create a release</Link> first, then come back to record a
+          guide.
+        </div>
+      ) : null}
+
       <div className="record-form">
         <label className="record-field record-field-wide">
           Application start URL
@@ -295,7 +351,19 @@ export default function RecordPage() {
         </label>
         <label className="record-field">
           Release
-          <input value={release} onChange={(event) => setRelease(event.target.value)} disabled={recording} />
+          <select
+            value={release}
+            onChange={(event) => setRelease(event.target.value)}
+            disabled={recording || loadingReleases || releases.length === 0}
+          >
+            {loadingReleases ? <option value="">Loading releases…</option> : null}
+            {!loadingReleases && releases.length === 0 ? <option value="">No releases available</option> : null}
+            {releases.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="record-field">
           Feature (optional)
@@ -330,7 +398,12 @@ export default function RecordPage() {
       </div>
 
       <div className="editor-actions">
-        <button type="button" className="btn btn-primary" onClick={openRecorder} disabled={recording}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={openRecorder}
+          disabled={recording || loadingReleases || !configLoaded || releases.length === 0}
+        >
           {recording ? "Recording in application…" : saved ? "Record another guide" : "Open application & record"}
         </button>
         {recording ? (

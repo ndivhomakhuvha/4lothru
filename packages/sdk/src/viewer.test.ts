@@ -40,12 +40,21 @@ function mockCatalogResponse(body: unknown = catalog, ok = true, status = 200) {
   return fetchMock;
 }
 
-function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+function setNativeValue(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  value: string,
+): void {
   const prototype =
-    element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    element instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : element instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
   setter?.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(
+    new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }),
+  );
 }
 
 function clickElement(element: Element | null | undefined): void {
@@ -261,8 +270,21 @@ describe("mountViewer", () => {
     handle.destroy();
   });
 
-  it("renders the recording form and saves a recording message", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }));
+  it("renders the recording form with config defaults and a release dropdown", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/4lothru.config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ application: "browz", baseUrl: "http://localhost:4200" }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => catalog };
+      }),
+    );
     const popup = { postMessage: vi.fn(), closed: false } as unknown as Window;
     vi.spyOn(window, "open").mockReturnValue(popup);
 
@@ -272,10 +294,24 @@ describe("mountViewer", () => {
     clickElement(findLink("● Record a guide"));
     await waitFor(() => {
       expect(document.body.textContent).toContain("Record a guide in your application");
+      const select = document.querySelector<HTMLSelectElement>(".record-field select");
+      expect(select?.value).toBe("2026.08.26");
     });
 
-    const urlInput = document.querySelector<HTMLInputElement>('input[type="url"]')!;
-    setNativeValue(urlInput, "http://localhost:3000/feature");
+    const releaseSelect = document.querySelector<HTMLSelectElement>(".record-field select")!;
+    expect([...releaseSelect.options].map((option) => option.value)).toEqual(["2026.08.26", "2026.06.12"]);
+    const startInput = document.querySelector<HTMLInputElement>('input[type="url"]')!;
+    expect(startInput.value).toBe("http://localhost:4200");
+    const applicationInput = [...document.querySelectorAll<HTMLInputElement>(".record-field input")].find(
+      (input) => input.previousSibling?.textContent?.trim() === "Application name",
+    );
+    expect(applicationInput?.value).toBe("browz");
+
+    setNativeValue(releaseSelect, "2026.08.26");
+    setNativeValue(startInput, "http://localhost:3000/feature");
+    await waitFor(() => {
+      expect(findButton("Open application & record").disabled).toBe(false);
+    });
     clickElement(findButton("Open application & record"));
     await waitFor(() => {
       expect(window.open).toHaveBeenCalled();
@@ -311,6 +347,36 @@ describe("mountViewer", () => {
       expect(document.body.textContent).toContain('Saved "Recorded flow"');
       expect(document.body.textContent).toContain("to your browser library");
     });
+    handle.destroy();
+  });
+
+  it("requires a release before recording a guide", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/4lothru.config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ application: "browz", baseUrl: "http://localhost:4200" }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => [] };
+      }),
+    );
+    const handle = mountViewer({});
+    await handle.ready;
+
+    clickElement(findLink("● Record a guide"));
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("No releases are available yet.");
+    });
+
+    const releaseSelect = document.querySelector<HTMLSelectElement>(".record-field select")!;
+    expect(releaseSelect.disabled).toBe(true);
+    expect(releaseSelect.value).toBe("");
+    expect(findButton("Open application & record").disabled).toBe(true);
     handle.destroy();
   });
 

@@ -146,17 +146,45 @@ export function clearStaleDevServerCaches(cwd = process.cwd()): string[] {
   return removed;
 }
 
-export function configureProject(cwd = process.cwd()): ProjectConfiguration {
+export interface ViewerConfigSyncResult {
+  target: string | null;
+}
+
+/**
+ * Copies `4lothru.config.json` into the app's served public directory so the
+ * built-in viewer can read the application name and base URL at runtime.
+ */
+export function syncViewerConfigToPublic(options: { projectRoot?: string } = {}): string | null {
+  const projectRoot = path.resolve(options.projectRoot ?? process.cwd());
+  if (isWorkspace(projectRoot)) return null;
+
+  const source = path.join(projectRoot, "4lothru.config.json");
+  if (!existsSync(source)) return null;
+
+  const publicRoot = path.join(projectRoot, "public");
+  mkdirSync(publicRoot, { recursive: true });
+  const target = path.join(publicRoot, "4lothru.config.json");
+  if (path.resolve(source) !== path.resolve(target)) {
+    copyFileSync(source, target);
+  }
+  return target;
+}
+
+export function configureProject(cwd = process.cwd()): ProjectConfiguration & {
+  viewerConfig: ViewerConfigSyncResult;
+} {
   const instrumentation = instrumentFrameworkEntry(cwd);
   const angularRoutes =
     instrumentation.framework === "angular" ? instrumentAngularViewerRoute(cwd) : [];
   const guides = syncExistingGuidesToPublic(cwd);
+  const viewerConfig = { target: syncViewerConfigToPublic({ projectRoot: cwd }) };
   const clearedCaches = clearStaleDevServerCaches(cwd);
 
   return {
     instrumentation,
     angularRoutes,
     guides,
+    viewerConfig,
     clearedCaches,
   };
 }

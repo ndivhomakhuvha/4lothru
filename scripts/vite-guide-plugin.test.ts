@@ -94,6 +94,23 @@ function setupGuides(): string {
 }
 
 describe("guideDevServerPlugin", () => {
+  it("serves the project config for the viewer when 4lothru.config.json exists", async () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), "trail-project-"));
+    const guidesRoot = path.join(projectRoot, "guides", "releases");
+    mkdirSync(path.join(guidesRoot, RELEASE), { recursive: true });
+    writeFileSync(
+      path.join(projectRoot, "4lothru.config.json"),
+      JSON.stringify({ application: "browz", baseUrl: "http://localhost:4200" }),
+    );
+    const request = createHarness(guidesRoot);
+    const response = await request("/4lothru.config.json");
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual({
+      application: "browz",
+      baseUrl: "http://localhost:4200",
+    });
+  });
+
   it("serves a catalog of resolved guides", async () => {
     const request = createHarness(setupGuides());
     const response = await request(`/guides/index.json`);
